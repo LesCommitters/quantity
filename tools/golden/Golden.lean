@@ -83,9 +83,9 @@ def readJson (path : System.FilePath) : IO Json := do
   | .ok j => pure j
   | .error e => throw (IO.userError s!"{path}: {e}")
 
-/-- The vocabulary of `vocabulary/si.json`: dimensions in order, each with its symbols and factors in order. -/
-def vocabularyOf (j : Json) : Except String Vocabulary := do
-  let .ok (.arr ds) := j.getObjVal? "vocabulary" | throw "no vocabulary"
+/-- A vocabulary as the dataset writes one: dimensions in order, each with its symbols and factors in order. -/
+def vocabularyFrom (j : Json) : Except String Vocabulary := do
+  let .arr ds := j | throw "a vocabulary is a list of dimensions"
   let defs ← ds.toList.mapM fun d => do
     let some dim := str? d "dimension" | throw "a dimension without a name"
     let .ok (.arr us) := d.getObjVal? "units" | throw s!"no units for {dim}"
@@ -95,6 +95,11 @@ def vocabularyOf (j : Json) : Except String Vocabulary := do
       | _ => throw s!"a malformed unit of {dim}"
     pure (dim, units)
   vocabulary defs
+
+/-- The vocabulary of `vocabulary/si.json`: dimensions in order, each with its symbols and factors in order. -/
+def vocabularyOf (j : Json) : Except String Vocabulary := do
+  let .ok ds := j.getObjVal? "vocabulary" | throw "no vocabulary"
+  vocabularyFrom ds
 
 /-- The cases of a directory: JSON lines, one case per line, file by file in name order. -/
 def caseLines (dir : System.FilePath) : IO (Array Json) := do
@@ -206,6 +211,24 @@ def main (args : List String) : IO UInt32 := do
       | .ok ⟨_, y⟩ =>
         if (encode c y).toOption != some t then fails := fails.push s!"encode {name} {repr q}: {repr t} is not a fixed point"
       | .error _ => fails := fails.push s!"encode {name} {repr q}: {repr t} does not read back"
+  -- vocabularies made, and merged in both orders, valid or refused
+  let mut vocabularies := 0
+  for c in ← caseLines (root / "cases") do
+    let want := (str? c "expect").getD ""
+    if let .ok j := c.getObjVal? "vocabulary" then
+      vocabularies := vocabularies + 1
+      let got := if (vocabularyFrom j).toOption.isSome then "valid" else "refused"
+      results := results.push (Json.mkObj [("vocabulary", j), ("got", got)])
+      if got != want then fails := fails.push s!"vocabulary {(str? c "about").getD ""}: got {got}, want {want}"
+    else if let .ok (.arr #[a, b]) := c.getObjVal? "merge" then
+      vocabularies := vocabularies + 1
+      let merged (x y : Json) : String := match vocabularyFrom x, vocabularyFrom y with
+        | .ok u, .ok v => if (u.merge v).toOption.isSome then "valid" else "refused"
+        | _, _ => "invalid"
+      let got := if merged a b == merged b a then merged a b else "order-dependent"
+      results := results.push (Json.mkObj [("merge", .arr #[a, b]), ("got", got)])
+      if got != want then fails := fails.push s!"merge {(str? c "about").getD ""}: got {got}, want {want}"
+  IO.println s!"vocabularies {vocabularies}"
   -- `--complexity`: also measures the complexity families, in reference operations
   if args.contains "--complexity" then
     for f in ← caseLines (root / "cases") do
