@@ -44,12 +44,18 @@ instance : OfNat Factor n := ⟨.ten n⟩
 instance : Neg Factor := ⟨fun | .ten e => .ten (-e) | f => f⟩
 instance : Coe String Factor := ⟨.times⟩
 
-/-- A factor as a positive rational, when it is one. -/
+/-- A factor as a positive rational, when it is one within `maxFactorBits`, as every unit's factor is: a power of
+ten is bounded before it is computed (`10^(10^12)` would not finish), a decimal once read. -/
 def Factor.value? : Factor → Option {r : Rat // 0 < r}
-  | .ten e => some ⟨(10 : Rat) ^ e, Rat.zpow_pos (by decide)⟩
-  | .times d => match Decimal.parse? d with
-    | some x => if h : 0 < x.val then some ⟨x.val, h⟩ else none
-    | none => none
+  | .ten e => if 4 * e.natAbs > maxFactorBits then none else some ⟨(10 : Rat) ^ e, Rat.zpow_pos (by decide)⟩
+  | .times d =>
+    if d.length > maxFactorBits then none
+    else match Decimal.parse? d with
+      | some x =>
+        if h : 0 < x.val then
+          if x.val.num.natAbs.log2 + x.val.den.log2 + 2 > maxFactorBits then none else some ⟨x.val, h⟩
+        else none
+      | none => none
 
 /-- **The characters of numbers and layout**: digits, decimal and group marks, signs, `×`, parentheses, vulgar
 fractions, and every Unicode space (no-break, thin, narrow, figure, ideographic...). -/
@@ -95,7 +101,7 @@ def vocabulary (defs : List (String × List (String × Factor))) : Except String
       if !validName sym then throw s!"invalid symbol {sym}"
       if numberLike sym then throw s!"symbol {sym} reads as part of a number, or holds an invisible character"
       if bases.contains sym then throw s!"symbol {sym} names a dimension"
-      let some r := f.value? | throw s!"factor of {sym} is not a positive decimal"
+      let some r := f.value? | throw s!"factor of {sym} is not a positive decimal within {maxFactorBits} bits"
       table := table ++ [(sym, ⟨k, r.1, r.2⟩)]
   if hb : basesValid bases = true then
     if h : table.checked = true then return ⟨table, bases, h, hb⟩ else throw "a symbol is declared twice"

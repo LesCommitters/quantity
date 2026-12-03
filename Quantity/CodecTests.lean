@@ -426,4 +426,10 @@ def euroB := match vocabulary [("EUR", [("EUR$", Factor.ten 0)])] with | .ok v =
 #guard (euroB.merge euroA) matches .error _
 #guard (euroA.merge euroA) matches .ok _
 
+-- a vocabulary's factors are bounded as every unit's: refused before a power of ten past them is computed
+#guard (vocabulary [("m", [("a", Factor.ten 1000000000000)])]) matches .error _
+#guard (vocabulary [("m", [("a", Factor.ten 1000000)])]) matches .error _
+#guard (vocabulary [("m", [("a", Factor.times ("1" ++ String.ofList (List.replicate 30000 '0')))])]) matches .error _
+#guard (vocabulary [("m", [("a", Factor.ten 30), ("b", Factor.times "0.3048")])]) matches .ok _
+
 end Quantity.CodecTests
