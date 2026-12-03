@@ -1,0 +1,10 @@
+name = "quantity"
+defaultTargets = ["Quantity"]
+
+[[lean_lib]]
+name = "Quantity"
+roots = ["Quantity"]
+
+[[lean_exe]]
+name = "qbench"
+root = "QBench"

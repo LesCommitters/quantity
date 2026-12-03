@@ -1,0 +1,18 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          test: false
+          lint: false
+      - name: Golden conformance
+        run: lake env lean --run tools/golden/Golden.lean tools/golden/data
+      - name: Fuzz
+        run: sh tools/fuzz/run.sh 1

@@ -1,0 +1,56 @@
+import Quantity.Quantity
+/-! Tests of quantities: exact arithmetic across units, conversions, partial operations and their reasons. -/
+
+namespace Quantity.QuantityTests
+open Quantity Quantity
+
+def mK : Kind := Kind.base "m"
+def sK : Kind := Kind.base "s"
+def m : QUnit mK := ⟨QUnit'.base mK, rfl⟩
+def km : QUnit mK := ⟨QUnit'.decimal mK 3, rfl⟩
+def ft : QUnit mK := ⟨⟨mK, 3048 / 10000, by grind⟩, rfl⟩
+def s : QUnit sK := ⟨QUnit'.base sK, rfl⟩
+def minute : QUnit sK := ⟨⟨sK, 60, by decide⟩, rfl⟩
+def hour : QUnit sK := ⟨⟨sK, 3600, by decide⟩, rfl⟩
+def q (n : Int) (e : Int) (u : QUnit k) : Quantity k := make (Decimal.make n e) u
+def show' (x : Quantity k) : String := s!"{x.amount} {x.unit}"
+def showO (x : Outcome (Quantity k)) : String := match x with | .ok v => show' v | .error e => toString e
+
+-- 90 km/h is exactly 25 m/s; one minute in hours has no finite decimal
+def kmh : QUnit (mK.div sK) := ⟨km.1.div hour.1, by simp [km, hour, QUnit'.div, QUnit'.mul, QUnit'.inv, QUnit'.decimal, Kind.div]⟩
+def ms : QUnit (mK.div sK) := ⟨m.1.div s.1, by simp [m, s, QUnit'.div, QUnit'.mul, QUnit'.inv, QUnit'.base, Kind.div]⟩
+#guard showO ((q 90 0 kmh).convert ms) == "25 m·s^-1"
+#guard showO ((q 1 0 minute).convert hour) == "non-terminating"
+#guard ((q 1 0 minute).convertRounded hour 4 .halfEven).toOption.map show' == some "0.0167 s×3600"
+-- scales, powers and levels past their bounds are refused, not computed (they panicked)
+#guard ((q 1 0 minute).convertRounded hour 100000000000 .floor) matches .error .outOfRange
+#guard showO ((q 2 0 m).pow 100000000000) == "out-of-range"
+#guard showO ((q 2 0 m).pow (-100000000000)) == "out-of-range"
+#guard showO ((q 2 0 m).pow 1000) != "out-of-range"
+#guard (Quantity.ratioRounded (q 1 0 m) (q 3 0 m) 100000000000 .floor) matches .error .outOfRange
+-- mixed units stay exact: 1 ft + 1 m is in the unit dividing both (0.0016 m), value 1.3048 m
+#guard ((q 1 0 ft) + (q 1 0 m)).value == 13048 / 10000
+-- the first unit when the second converts into it exactly (TypeScript: `sum(1 km, 5 m)` is `1.005 km`)
+#guard show' ((q 1 0 km) + (q 5 0 m)) == "1.005 m×10^3"
+#guard show' ((q 5 0 m) + (q 1 0 km)) == "1005 m"
+-- equality by value across units
+#guard (q 1 0 km) == (q 1000 0 m)
+#guard !((q 1 0 km) == (q 999 0 m))
+-- quotients and their reasons
+#guard showO (divide (q 1 0 m) (q 3 0 s)) == "non-terminating"
+#guard showO (divide (q 1 0 m) (q 0 0 s)) == "division-by-zero"
+#guard showO (divide (q 3 0 m) (q 4 0 s)) == "0.75 m·s^-1"
+-- powers: 2⁻¹ is 0.5; 0⁻¹ has no value; 3⁻¹ no finite decimal
+#guard showO ((q 2 0 m).pow (-1)) == "0.5 m^-1"
+#guard showO ((q 0 0 m).pow (-1)) == "division-by-zero"
+#guard showO ((q 3 0 m).pow (-1)) == "non-terminating"
+#guard showO ((q 3 0 m).pow 2) == "9 m^2"
+-- floats read as their shortest decimal
+#guard (decimalOfFloat 0.1).toOption.map toString == some "0.1"
+#guard (decimalOfFloat (0.0 / 0.0)).toOption.isNone
+#guard ((q 3 0 m).timesFloat 0.1).toOption.map show' == some "0.3 m"
+-- ratios
+#guard (ratio (q 1 0 km) (q 250 0 m)).toOption.map toString == some "4"
+#guard ((q 1 0 km).abs).value == 1000 && ((q (-2) 0 m).abs).value == 2
+
+end Quantity.QuantityTests

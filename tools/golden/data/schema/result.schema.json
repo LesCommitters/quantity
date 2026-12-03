@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "result.schema.json",
+  "title": "Result",
+  "description": "One line of an implementation's results: a codec made or refused, a case run with what came out, or a complexity measurement. What is not run is left out.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "codec",
+        "made"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "type": "string",
+          "description": "A codec name (codecs.json)."
+        },
+        "made": {
+          "enum": [
+            "made",
+            "refused",
+            "unsupported"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "text",
+        "codec",
+        "got"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "codec": {
+          "type": "string",
+          "description": "A codec name (codecs.json)."
+        },
+        "got": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "dimension",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "dimension": {
+                  "type": "string",
+                  "description": "The dimension in normal form: base names sorted, joined by `·`, exponents other than 1 as `^n`; `1` when dimensionless."
+                },
+                "value": {
+                  "type": "string",
+                  "pattern": "^-?(0|[1-9][0-9]*)(/[1-9][0-9]*)?$",
+                  "description": "The exact value in the base unit of the dimension: an integer or a reduced fraction."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "quantity",
+        "codec",
+        "got"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "quantity": {
+          "type": "string"
+        },
+        "codec": {
+          "type": "string",
+          "description": "A codec name (codecs.json)."
+        },
+        "got": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "family",
+        "n",
+        "time"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The least cold time of one call, divided by the reference's, measured in the same run."
+        },
+        "got": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For encode families: the text written, or null when refused."
+        }
+      }
+    }
+  ]
+}
