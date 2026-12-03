@@ -138,6 +138,78 @@ def inputOf (i : Json) (n : Nat) : String :=
     let unit := (str? i "repeat").getD ""
     (str? i "prefix").getD "" ++ String.join (List.replicate n unit) ++ (str? i "suffix").getD ""
 
+/-! ### Operation cases: arithmetic on quantities read with the plain codec -/
+
+def reasonText : Undefined → String
+  | .divisionByZero => "division-by-zero" | .nonTerminating => "non-terminating"
+  | .outOfDomain => "out-of-domain" | .outOfRange => "out-of-range"
+
+def valueJson {k : Kind} (x : Quantity k) : Json :=
+  Json.mkObj [("dimension", x.unit.kind.print), ("value", ratText x.value)]
+
+def outcomeJson {α : Type} (r : Outcome α) (f : α → Json) : Json :=
+  match r with | .ok a => f a | .error e => Json.str (reasonText e)
+
+def sharesJson {k : Kind} (r : Outcome (List (Quantity k))) : Json :=
+  outcomeJson r fun l => Json.arr (l.map valueJson).toArray
+
+/-- Every order of a list. -/
+def orders {α : Type} : List α → List (List α)
+  | [] => [[]]
+  | x :: xs => (orders xs).flatMap fun p => (List.range (p.length + 1)).map fun i => p.take i ++ x :: p.drop i
+
+/-- An operation case's outcome: a value, a reason, a comparison's sign, or shares; `refused` across dimensions,
+where the library's types refuse the operation. -/
+def operate (plain : Codec) (c : Json) : Except String Json := do
+  let .ok (.arr as) := c.getObjVal? "args" | throw "no args"
+  let xs ← as.toList.mapM fun
+    | .str t => match decode plain t with | .ok x => pure x | .error e => throw s!"{t}: {e}"
+    | _ => throw "an argument is not a text"
+  let unitOf : Except String Quantity.Some := do
+    let some u := str? c "unit" | throw "no unit"
+    match decode plain s!"1 {u}" with | .ok w => pure w | .error e => throw s!"{u}: {e}"
+  let mode ← match (str? c "mode").map modeOf with | some (some m) => pure m | some none => throw "no such mode" | none => pure .halfEven
+  let refused := Json.str "refused"
+  let same (f : {k : Kind} → Quantity k → Quantity k → Json) (a b : Quantity.Some) : Json :=
+    match Quantity.Some.refine b a.1 with | some y => f a.2 y | none => refused
+  match (str? c "op").getD "", xs with
+  | "sum", [a, b] => pure (same (fun x y => valueJson (x + y)) a b)
+  | "subtract", [a, b] => pure (same (fun x y => valueJson (x - y)) a b)
+  | "multiply", [a, b] => pure (valueJson (a.2.mul b.2))
+  | "divide", [a, b] => pure (outcomeJson (a.2.divide b.2) valueJson)
+  | "convert", [a] => do
+    let w ← unitOf
+    pure (match Quantity.Some.refine a w.1 with | some x => outcomeJson (x.convert w.2.qunit) valueJson | none => refused)
+  | "convertRounded", [a] => do
+    let w ← unitOf
+    let some scale := nat? c "scale" | throw "no scale"
+    pure (match Quantity.Some.refine a w.1 with
+      | some x => outcomeJson (x.convertRounded w.2.qunit scale mode) valueJson | none => refused)
+  | "compare", [a, b] => pure (same (fun x y => Lean.toJson (match x.compareValue y with
+      | .lt => (-1 : Int) | .eq => 0 | .gt => 1)) a b)
+  | "min", [a, b] => pure (same (fun x y => valueJson (Quantity.min x y)) a b)
+  | "max", [a, b] => pure (same (fun x y => valueJson (Quantity.max x y)) a b)
+  | "ratio", [a, b] => pure (same (fun x y => outcomeJson (x.ratio y) fun d =>
+      Json.mkObj [("dimension", "1"), ("value", ratText d.val)]) a b)
+  | "pow", [a] => do
+    let .ok n := c.getObjValAs? Int "n" | throw "no n"
+    pure (outcomeJson (a.2.pow n) valueJson)
+  | "round", [a, q] => pure (same (fun x y => outcomeJson (x.round y mode) valueJson) a q)
+  | "allocate", [a, q] => do
+    let .ok rs := c.getObjValAs? (List Nat) "ratios" | throw "no ratios"
+    pure (same (fun x y => sharesJson (x.allocate rs y)) a q)
+  | "split", [a, q] => do
+    let some n := nat? c "parts" | throw "no parts"
+    pure (same (fun x y => sharesJson (x.split n y)) a q)
+  | "sumAll", a :: rest => do
+    let some ys := rest.mapM (Quantity.Some.refine · a.1) | pure refused
+    -- the total in every order of the terms: one value, or `order-dependent`
+    let totals := (orders (a.2 :: ys)).filterMap fun
+      | x :: zs => some (valueJson (x.sumAll zs))
+      | [] => none
+    pure (if totals.all (· == totals.headD .null) then totals.headD .null else "order-dependent")
+  | op, _ => throw s!"{op}: unknown operation or wrong arguments"
+
 def main (args : List String) : IO UInt32 := do
   let root : System.FilePath := args.headD "tools/golden/data"
   -- `--results <file>`: also writes what this implementation read and wrote, for the conformance checker
@@ -175,7 +247,11 @@ def main (args : List String) : IO UInt32 := do
         if !refused then fails := fails.push s!"codec {name}: refused ({e}), expected made"
   let plain := codecs.getD "plain" default
   let mut decodes := 0
-  for d in ← caseLines (root / "cases" / "decode") do
+  -- `--time`: how long reading and writing the cases take, the cases read from disk first
+  let decodeCases ← caseLines (root / "cases" / "decode")
+  let encodeCases ← caseLines (root / "cases" / "encode")
+  let t0 ← IO.monoNanosNow
+  for d in decodeCases do
     let text := (str? d "text").getD ""
     let name := (str? d "codec").getD ""
     let some c := codecs.get? name | fails := fails.push s!"decode {repr text}: unknown codec {name}"; continue
@@ -192,8 +268,9 @@ def main (args : List String) : IO UInt32 := do
       | .null => "refused"
       | w => s!"{(str? w "dimension").getD "?"} {(str? w "value").getD "?"}"
     if got != want then fails := fails.push s!"decode {name} {repr text}: got {got}, want {want}"
+  let t1 ← IO.monoNanosNow
   let mut encodes := 0
-  for e in ← caseLines (root / "cases" / "encode") do
+  for e in encodeCases do
     let q := (str? e "quantity").getD ""
     let name := (str? e "codec").getD ""
     let .ok ⟨_, x⟩ := decode plain q | fails := fails.push s!"encode {repr q}: the plain codec does not read it"; continue
@@ -211,6 +288,25 @@ def main (args : List String) : IO UInt32 := do
       | .ok ⟨_, y⟩ =>
         if (encode c y).toOption != some t then fails := fails.push s!"encode {name} {repr q}: {repr t} is not a fixed point"
       | .error _ => fails := fails.push s!"encode {name} {repr q}: {repr t} does not read back"
+  let t2 ← IO.monoNanosNow
+  if args.contains "--time" then
+    IO.println s!"time: decode {(t1 - t0) / 1000000} ms, encode with fixed points {(t2 - t1) / 1000000} ms"
+  -- operations on quantities read with the plain codec, each outcome exactly
+  let mut operations := 0
+  let operationsPath := root / "cases" / "operations.jsonl"
+  if ← operationsPath.pathExists then
+    for line in (← IO.FS.readFile operationsPath).splitOn "\n" do
+      if line.isEmpty then continue
+      let .ok c := Json.parse line | fails := fails.push s!"operations: not JSON: {line}"; continue
+      let about := (str? c "about").getD ""
+      operations := operations + 1
+      match operate plain c with
+      | .ok got =>
+        results := results.push (Json.mkObj [("operation", about), ("got", got)])
+        let want := c.getObjValD "expect"
+        if got != want then fails := fails.push s!"operation {about}: got {got.compress}, want {want.compress}"
+      | .error e => fails := fails.push s!"operation {about}: {e}"
+  IO.println s!"operations {operations}"
   -- vocabularies made, and merged in both orders, valid or refused
   let mut vocabularies := 0
   for c in ← caseLines (root / "cases") do
