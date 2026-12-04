@@ -36,14 +36,23 @@ def ms : QUnit (mK.div sK) := ⟨m.1.div s.1, by simp [m, s, QUnit'.div, QUnit'.
 -- equality by value across units
 #guard (q 1 0 km) == (q 1000 0 m)
 #guard !((q 1 0 km) == (q 999 0 m))
--- quotients and their reasons
-#guard showO (divide (q 1 0 m) (q 3 0 s)) == "non-terminating"
+-- quotients: exact whatever the amounts, the part with no finite decimal in the unit's factor; none for a zero divisor
+def valueO (x : Outcome (Quantity k)) : Option Rat := x.toOption.map (·.value)
+#guard valueO (divide (q 1 0 m) (q 3 0 s)) == some (1 / 3)
 #guard showO (divide (q 1 0 m) (q 0 0 s)) == "division-by-zero"
 #guard showO (divide (q 3 0 m) (q 4 0 s)) == "0.75 m·s^-1"
--- powers: 2⁻¹ is 0.5; 0⁻¹ has no value; 3⁻¹ no finite decimal
+-- a quotient with a finite decimal keeps the quotient of the units: 0.25 km/h
+#guard showO (divide (q 1 0 km) (q 4 0 hour)) == showO (.ok (q 25 (-2) kmh))
+-- equal values, same outcome: 1 km ÷ 4 h and 1000 m ÷ 14400 s, 2 h⁻¹ and 7200 s⁻¹
+#guard valueO (divide (q 1000 0 m) (q 14400 0 s)) == valueO (divide (q 1 0 km) (q 4 0 hour))
+#guard valueO ((q 7200 0 s).pow (-1)) == valueO ((q 2 0 hour).pow (-1))
+-- 1 km ÷ 3 min has no finite decimal in km/min, and is exactly 20 km/h
+#guard ((divide (q 1 0 km) (q 3 0 minute)).toOption.bind (·.convert kmh |>.toOption)).map show' == some (show' (q 20 0 kmh))
+-- powers: 2⁻¹ is 0.5; 0⁻¹ has no value; 3⁻¹ exactly a third
 #guard showO ((q 2 0 m).pow (-1)) == "0.5 m^-1"
 #guard showO ((q 0 0 m).pow (-1)) == "division-by-zero"
-#guard showO ((q 3 0 m).pow (-1)) == "non-terminating"
+#guard valueO ((q 3 0 m).pow (-1)) == some (1 / 3)
+#guard valueO ((q 3 0 m).pow (-2)) == some (1 / 9)
 #guard showO ((q 3 0 m).pow 2) == "9 m^2"
 -- floats read as their shortest decimal
 #guard (decimalOfFloat 0.1).toOption.map toString == some "0.1"

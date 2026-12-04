@@ -15,8 +15,9 @@ base unit, an exact rational. Every operation is specified on values, and proved
   (`value_add`, `value_mul`, `convert_value`, `pow_value`). Nothing is rounded unless a rounding is asked for.
 - **Units kept.** A sum is in the first quantity's unit when the second converts into it exactly, else in the
   second's, else in a unit dividing both (`common`), so mixed units never lose exactness (`1 ft + 1 m`).
-- **Partial operations say why** (`Outcome`): a quotient has no value for a zero divisor (`divisionByZero`) and is
-  `nonTerminating` exactly when no decimal amount in the quotient's unit has its value (`divide_nonTerminating`).
+- **Partial operations say why** (`Outcome`): a quotient has no value for a zero divisor (`divisionByZero`), and has
+  one for every other (`divide_ok`): what has no finite decimal goes into its unit's factor, from the value alone,
+  so equal values have equal quotients and powers.
 - **Equality is by value** (`equiv`): `1 km` and `1000 m` are equivalent; comparisons and hashes agree with it.
 -/
 
@@ -39,6 +40,49 @@ theorem rat_div_self {a : Rat} (h : a ≠ 0) : a / a = 1 := by rw [Rat.div_def, 
 theorem rat_mul_pow (a b : Rat) : ∀ n : Nat, (a * b) ^ n = a ^ n * b ^ n
   | 0 => by simp [Rat.pow_zero]
   | n + 1 => by rw [Rat.pow_succ, Rat.pow_succ, Rat.pow_succ, rat_mul_pow a b n]; grind
+
+/-- The twos and fives of a denominator: its gcd with a power of ten past them. -/
+def twosFives (d : Nat) : Nat := Nat.gcd d (10 ^ (d.log2 + 1))
+
+theorem twosFives_pos {d : Nat} (h : 0 < d) : 0 < twosFives d := Nat.gcd_pos_of_pos_left _ h
+
+theorem twosFives_cast_ne (d : Nat) (h : 0 < d) : (twosFives d : Rat) ≠ 0 := by
+  have : (0 : Rat) < (twosFives d : Rat) := by exact_mod_cast twosFives_pos h
+  exact Rat.ne_of_gt this
+
+theorem split_isDecimal (q : Rat) : IsDecimal ((q.num : Rat) / (twosFives q.den : Rat)) := by
+  obtain ⟨s, hs⟩ := Nat.gcd_dvd_right q.den (10 ^ (q.den.log2 + 1))
+  refine ⟨q.num * s, q.den.log2 + 1, ?_⟩
+  have hten : (10 : Rat) ^ (q.den.log2 + 1) = (twosFives q.den : Rat) * (s : Rat) := by
+    have := congrArg (fun n : Nat => (n : Rat)) hs; push_cast at this; exact this
+  have ht := twosFives_cast_ne q.den q.den_pos
+  have hs0 : (s : Rat) ≠ 0 := by
+    intro h; rw [h, Rat.mul_zero] at hten; exact ten_pow_ne _ hten
+  rw [hten]; push_cast
+  generalize (twosFives q.den : Rat) = t at *
+  grind
+
+/-- **A rational as a decimal times a positive factor**, both from its value alone: `n / t` and `t / d` for `q = n / d`,
+`t` the twos and fives of `d`. The factor is `1` when `q` is a decimal (`split_val`, `split_decimal`): an exact
+quotient or power keeps its unit, and another carries in its unit what has no finite decimal. -/
+def split (q : Rat) : Decimal × {f : Rat // 0 < f} :=
+  (⟨(q.num : Rat) / (twosFives q.den : Rat), split_isDecimal q⟩,
+   ⟨(twosFives q.den : Rat) / (q.den : Rat), by
+      have h1 : (0 : Rat) < (twosFives q.den : Rat) := by exact_mod_cast twosFives_pos q.den_pos
+      have h2 : (0 : Rat) < (q.den : Rat) := by exact_mod_cast q.den_pos
+      rw [Rat.div_def]; exact Rat.mul_pos h1 (Rat.inv_pos.2 h2)⟩)
+
+theorem split_val (q : Rat) : (split q).1.val * (split q).2.1 = q := by
+  simp only [split]
+  have h1 := twosFives_cast_ne q.den q.den_pos
+  have h2 := rat_den_ne q
+  have hq := rat_eq_num_div_den q
+  generalize (twosFives q.den : Rat) = t at *
+  generalize (q.den : Rat) = d at *
+  grind
+
+/-- A unit times a positive factor. -/
+def QUnit'.times (u : QUnit') (f : {f : Rat // 0 < f}) : QUnit' := ⟨u.kind, u.factor * f.1, Rat.mul_pos u.pos f.2⟩
 
 /-- **A quantity**: an exact decimal amount in a unit of kind `k`. -/
 structure Quantity (k : Kind) where
@@ -343,58 +387,52 @@ def mul (x : Quantity a) (y : Quantity b) : Quantity (a.mul b) :=
 @[simp] theorem value_mul (x : Quantity a) (y : Quantity b) : (mul x y).value = x.value * y.value := by
   simp only [mul, value, QUnit'.mul, Decimal.val_mul]; grind
 
-/-- **Exact quotient**: kinds divide, units divide; `divisionByZero` for a zero divisor, `nonTerminating` when no
-decimal amount in the quotient's unit has the quotient's value. -/
+/-- **Exact quotient**: kinds divide, units divide, and the quotient of the amounts is split by `split` into a decimal
+amount and a factor of the unit, from its value alone: `1 km ÷ 4 h` is `0.25 km/h`, `1 km ÷ 3 min` is `1 km/min×1/3`
+(exactly `20 km/h`). Only a zero divisor has no quotient (`divide_divisionByZero`, `divide_ok`). -/
 def divide (x : Quantity a) (y : Quantity b) : Outcome (Quantity (a.div b)) :=
-  (x.amount.div y.amount).map fun d =>
-    ⟨x.unit.div y.unit, d, by simp [QUnit'.div, QUnit'.mul, QUnit'.inv, Kind.div, x.kind_eq, y.kind_eq]⟩
+  if y.amount.val = 0 then .error .divisionByZero else
+  let s := split (x.amount.val / y.amount.val)
+  .ok ⟨(x.unit.div y.unit).times s.2, s.1,
+    by simp [QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv, Kind.div, x.kind_eq, y.kind_eq]⟩
+
+theorem value_zero_iff (y : Quantity b) : y.value = 0 ↔ y.amount.val = 0 := by
+  have hf := Rat.ne_of_gt y.unit.pos
+  simp only [value]; constructor
+  · intro h; rcases Rat.mul_eq_zero.1 h with h | h; exact h; exact absurd h hf
+  · intro h; rw [h]; grind
 
 theorem divide_value {x : Quantity a} {y : Quantity b} {r} (h : divide x y = .ok r) :
     r.value * y.value = x.value := by
   unfold divide at h
-  cases e : x.amount.div y.amount with
-  | error _ => rw [e] at h; simp [Except.map] at h
-  | ok d =>
-    rw [e] at h; simp only [Except.map, Except.ok.injEq] at h; subst h
-    have ⟨hd, _⟩ := Decimal.div_ok e
-    simp only [value, QUnit'.div, QUnit'.mul, QUnit'.inv]
-    have := Rat.ne_of_gt y.unit.pos; rw [← hd]; grind
+  split at h
+  · cases h
+  · rename_i hy
+    simp only [Except.ok.injEq] at h; subst h
+    have hs := split_val (x.amount.val / y.amount.val)
+    have := Rat.ne_of_gt y.unit.pos
+    simp only [value, QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv]
+    generalize split (x.amount.val / y.amount.val) = p at *
+    obtain ⟨d, f⟩ := p
+    simp only at hs ⊢
+    have : d.val * f.1 * y.amount.val = x.amount.val := by rw [hs]; grind
+    grind
 
 theorem divide_divisionByZero {x : Quantity a} {y : Quantity b} :
     divide x y = .error .divisionByZero ↔ y.value = 0 := by
-  unfold divide
-  have hf := Rat.ne_of_gt y.unit.pos
-  have : y.value = 0 ↔ y.amount.val = 0 := by
-    simp only [value]; constructor
-    · intro h; rcases Rat.mul_eq_zero.1 h with h | h; exact h; exact absurd h hf
-    · intro h; rw [h]; grind
-  rw [this, ← Decimal.div_divisionByZero]
-  cases x.amount.div y.amount <;> simp [Except.map]
+  rw [value_zero_iff]; unfold divide; split <;> simp_all
 
-/-- `nonTerminating` is honest: no decimal amount in the quotient's unit times the divisor gives the dividend. -/
-theorem divide_nonTerminating {x : Quantity a} {y : Quantity b} (h : divide x y = .error .nonTerminating) :
-    ∀ d : Decimal, d.val * (x.unit.div y.unit).factor * y.value ≠ x.value := by
-  unfold divide at h
-  cases e : x.amount.div y.amount with
-  | ok _ => rw [e] at h; simp [Except.map] at h
-  | error r =>
-    rw [e] at h; simp only [Except.map, Except.error.injEq] at h; subst h
-    have ⟨hy, hno⟩ := Decimal.div_nonTerminating e
-    intro d hd; apply hno d
-    have := Rat.ne_of_gt y.unit.pos; have := Rat.ne_of_gt x.unit.pos
-    simp only [value, QUnit'.div, QUnit'.mul, QUnit'.inv] at hd
-    have : d.val * y.amount.val * (x.unit.factor * y.unit.factor⁻¹ * y.unit.factor) = x.amount.val * x.unit.factor := by
-      rw [← hd]; grind
-    have hc : x.unit.factor * y.unit.factor⁻¹ * y.unit.factor = x.unit.factor := by grind
-    rw [hc] at this
-    have hx := Rat.ne_of_gt x.unit.pos; grind
+/-- **A quotient for every divisor but zero**: no other reason. -/
+theorem divide_ok {x : Quantity a} {y : Quantity b} (h : y.value ≠ 0) : ∃ r, divide x y = .ok r := by
+  rw [Ne, value_zero_iff] at h; unfold divide; simp [h]
 
 /-- An integer power with no bound on its size: see `pow`. -/
 def powWithin (x : Quantity k) : (n : Int) → Outcome (Quantity (k.zpow n))
   | .ofNat m => .ok (make (x.amount.npow m) ⟨x.unit.pow (.ofNat m), by simp [QUnit'.pow, x.kind_eq]⟩)
   | .negSucc m =>
     if x.amount.val = 0 then .error .divisionByZero else
-    (Decimal.ofRat (x.amount.val ^ (m + 1))⁻¹).map (make · ⟨x.unit.pow (.negSucc m), by simp [QUnit'.pow, x.kind_eq]⟩)
+    let s := split (x.amount.val ^ (m + 1))⁻¹
+    .ok (make s.1 ⟨(x.unit.pow (.negSucc m)).times s.2, by simp [QUnit'.times, QUnit'.pow, x.kind_eq]⟩)
 
 theorem powWithin_value {x : Quantity k} {n : Int} {r} (h : x.powWithin n = .ok r) : r.value = x.value ^ n := by
   unfold powWithin at h
@@ -406,13 +444,16 @@ theorem powWithin_value {x : Quantity k} {n : Int} {r} (h : x.powWithin n = .ok 
   · rename_i m
     split at h
     · simp at h
-    · unfold Decimal.ofRat at h; split at h
-      · simp only [Except.map, Except.ok.injEq] at h; subst h
-        show (x.amount.val ^ (m + 1))⁻¹ * (x.unit.factor ^ Int.negSucc m) = (x.amount.val * x.unit.factor) ^ Int.negSucc m
-        have e : ∀ q : Rat, q ^ Int.negSucc m = (q ^ (m + 1))⁻¹ := fun q => by
-          rw [show Int.negSucc m = -((m + 1 : Nat) : Int) by omega, Rat.zpow_neg, Rat.zpow_natCast]
-        rw [e, e, rat_mul_pow, Rat.inv_mul_rev]; grind
-      · simp [Except.map] at h
+    · simp only [Except.ok.injEq] at h; subst h
+      have hs := split_val (x.amount.val ^ (m + 1))⁻¹
+      show (split (x.amount.val ^ (m + 1))⁻¹).1.val * ((x.unit.factor ^ Int.negSucc m) * (split (x.amount.val ^ (m + 1))⁻¹).2.1)
+        = (x.amount.val * x.unit.factor) ^ Int.negSucc m
+      have e : ∀ q : Rat, q ^ Int.negSucc m = (q ^ (m + 1))⁻¹ := fun q => by
+        rw [show Int.negSucc m = -((m + 1 : Nat) : Int) by omega, Rat.zpow_neg, Rat.zpow_natCast]
+      generalize split (x.amount.val ^ (m + 1))⁻¹ = p at *
+      obtain ⟨d, f⟩ := p
+      simp only at hs ⊢
+      rw [e, e, rat_mul_pow, Rat.inv_mul_rev, ← hs]; grind
 
 /-- The bits of a rational, bounded above: its numerator's and its denominator's. -/
 def ratBits (r : Rat) : Nat := r.num.natAbs.log2 + 1 + r.den.log2 + 1
@@ -421,7 +462,7 @@ def ratBits (r : Rat) : Nat := r.num.natAbs.log2 + 1 + r.den.log2 + 1
 def maxPowerBits : Nat := 2 ^ 22
 
 /-- **Integer power**: kinds and units raised; for a negative power, the reciprocal must exist (`divisionByZero`
-for zero) and have a finite decimal (`nonTerminating`); `outOfRange` when the amount and unit factor raised would
+for zero), what has no finite decimal going into the unit's factor as for `divide`; `outOfRange` when the amount and unit factor raised would
 pass `maxPowerBits` (`(2 m).pow 10^11` panicked). -/
 def pow (x : Quantity k) (n : Int) : Outcome (Quantity (k.zpow n)) :=
   if (ratBits x.amount.val + ratBits x.unit.factor) * n.natAbs > maxPowerBits then .error .outOfRange

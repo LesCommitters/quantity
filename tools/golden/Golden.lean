@@ -170,13 +170,22 @@ def operate (plain : Codec) (c : Json) : Except String Json := do
     match decode plain s!"1 {u}" with | .ok w => pure w | .error e => throw s!"{u}: {e}"
   let mode ← match (str? c "mode").map modeOf with | some (some m) => pure m | some none => throw "no such mode" | none => pure .halfEven
   let refused := Json.str "refused"
+  -- a quotient or a power, then converted into `unit` when the case gives one
+  let thenIn {k : Kind} (r : Outcome (Quantity k)) : Except String Json := do
+    if (str? c "unit").isNone then return outcomeJson r valueJson
+    let w ← unitOf
+    pure (match r with
+      | .error e => Json.str (reasonText e)
+      | .ok x => match Quantity.Some.refine w k with
+        | some u => outcomeJson (x.convert u.qunit) valueJson
+        | none => refused)
   let same (f : {k : Kind} → Quantity k → Quantity k → Json) (a b : Quantity.Some) : Json :=
     match Quantity.Some.refine b a.1 with | some y => f a.2 y | none => refused
   match (str? c "op").getD "", xs with
   | "sum", [a, b] => pure (same (fun x y => valueJson (x + y)) a b)
   | "subtract", [a, b] => pure (same (fun x y => valueJson (x - y)) a b)
   | "multiply", [a, b] => pure (valueJson (a.2.mul b.2))
-  | "divide", [a, b] => pure (outcomeJson (a.2.divide b.2) valueJson)
+  | "divide", [a, b] => thenIn (a.2.divide b.2)
   | "convert", [a] => do
     let w ← unitOf
     pure (match Quantity.Some.refine a w.1 with | some x => outcomeJson (x.convert w.2.qunit) valueJson | none => refused)
@@ -193,7 +202,7 @@ def operate (plain : Codec) (c : Json) : Except String Json := do
       Json.mkObj [("dimension", "1"), ("value", ratText d.val)]) a b)
   | "pow", [a] => do
     let .ok n := c.getObjValAs? Int "n" | throw "no n"
-    pure (outcomeJson (a.2.pow n) valueJson)
+    thenIn (a.2.pow n)
   | "round", [a, q] => pure (same (fun x y => outcomeJson (x.round y mode) valueJson) a q)
   | "allocate", [a, q] => do
     let .ok rs := c.getObjValAs? (List Nat) "ratios" | throw "no ratios"
