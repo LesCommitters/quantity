@@ -5,9 +5,9 @@ import Quantity.Text
 namespace Quantity.TreeTests
 open Quantity
 
-def cents := Kind.base "Cents"
+def cents := Dimension.base "Cents"
 def fee := childKind cents "Fee"
-def kp (t : String) : Kind := (Kind.parse t).getD Kind.one
+def kp (t : String) : Dimension := (Dimension.parse t).getD Dimension.one
 /-- The dimensions in use (a vocabulary's bases). -/
 def dims : List String := ["m", "s", "kg", "EUR", "day"]
 
@@ -28,7 +28,7 @@ def dims : List String := ["m", "s", "kg", "EUR", "day"]
 
 -- round 10: the dimensions in use are required; a marker of a plain number is refused
 #guard (Tree.make? [("EUR", cents)] dims) matches .error _
-#guard (Tree.make? [("Fee", Kind.one)] dims) matches .error _
+#guard (Tree.make? [("Fee", Dimension.one)] dims) matches .error _
 -- a child never flows into another child, nor a parent into its child
 #guard (match Tree.make? [("Fee", cents), ("Price", cents)] dims with
   | .ok t => (fee.root t == (childKind cents "Price").root t) && !(fee == childKind cents "Price") &&

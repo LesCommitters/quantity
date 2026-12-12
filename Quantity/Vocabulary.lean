@@ -50,10 +50,19 @@ def Factor.value? : Factor → Option {r : Rat // 0 < r}
   | .ten e => if 4 * e.natAbs > maxFactorBits then none else some ⟨(10 : Rat) ^ e, Rat.zpow_pos (by decide)⟩
   | .times d =>
     if d.length > maxFactorBits then none
-    else match Decimal.parse? d with
+    else
+      -- a decimal, or a decimal over a whole number (`1/3`)
+      let r : Option Rat := match d.splitOn "/" with
+        | [a] => (Decimal.parse? a).map (·.val)
+        | [a, b] => do
+          let x ← Decimal.parse? a
+          let n ← digitsValue b
+          if n == 0 then none else some (x.val / n)
+        | _ => none
+      match r with
       | some x =>
-        if h : 0 < x.val then
-          if x.val.num.natAbs.log2 + x.val.den.log2 + 2 > maxFactorBits then none else some ⟨x.val, h⟩
+        if h : 0 < x then
+          if x.num.natAbs.log2 + x.den.log2 + 2 > maxFactorBits then none else some ⟨x, h⟩
         else none
       | none => none
 
@@ -85,17 +94,24 @@ structure Vocabulary where
   checked : jargon.checked = true := by decide
   /-- its base names are checked too (`basesValid`) -/
   basesChecked : basesValid bases = true := by decide
+  /-- **Kinds of quantity** its texts name (VIM 1.2, quantity-spec D89): a value read in `Gy` is an absorbed dose, in
+  `Sv` a dose equivalent, both `J/kg`; a text not listed names no kind. -/
+  kinds : List (String × String) := []
 
-/-- A declaration's key as a kind: a base name, `1`, or a dimension's normal form. -/
-def keyKind (key : String) : Option Kind :=
-  if h : validName key = true then some (Kind.base key h) else Kind.parse key
+/-- A declaration's key as a dimension: a base name, `1`, or a dimension's normal form. -/
+def keyDimension (key : String) : Option Dimension :=
+  if h : validName key = true then some (Dimension.base key h) else Dimension.parse key
 
 /-- **A vocabulary from its declaration**, or why it is refused. -/
 def vocabulary (defs : List (String × List (String × Factor))) : Except String Vocabulary := do
   let bases := (defs.map (·.1)).filter validName
   let mut table : Jargon := []
   for (key, units) in defs do
-    let some k := keyKind key | throw s!"invalid dimension {key}"
+    let some k := keyDimension key | throw s!"invalid dimension {key}"
+    -- a derived dimension in its normal form, over the base names declared
+    if !validName key && key != "1" then
+      if k.print != key then throw s!"dimension {key} is not in its normal form {k.print}"
+      if !k.entries.all (fun (b, _) => bases.contains b) then throw s!"dimension {key} names an undeclared base"
     if validName key then table := table ++ [(key, QUnit'.base k)]
     for (sym, f) in units do
       if !validName sym then throw s!"invalid symbol {sym}"
@@ -104,13 +120,13 @@ def vocabulary (defs : List (String × List (String × Factor))) : Except String
       let some r := f.value? | throw s!"factor of {sym} is not a positive decimal within {maxFactorBits} bits"
       table := table ++ [(sym, ⟨k, r.1, r.2⟩)]
   if hb : basesValid bases = true then
-    if h : table.checked = true then return ⟨table, bases, h, hb⟩ else throw "a symbol is declared twice"
+    if h : table.checked = true then return ⟨table, bases, h, hb, []⟩ else throw "a symbol is declared twice"
   else throw "a dimension name reads as part of a number, or holds an invisible character"
 
-instance : Inhabited Vocabulary := ⟨⟨[], [], rfl, rfl⟩⟩
+instance : Inhabited Vocabulary := ⟨⟨[], [], rfl, rfl, []⟩⟩
 
 /-- The empty vocabulary. -/
-def Vocabulary.empty : Vocabulary := ⟨[], [], rfl, rfl⟩
+def Vocabulary.empty : Vocabulary := ⟨[], [], rfl, rfl, []⟩
 
 /-- **A vocabulary known valid**, for constants: an invalid declaration panics with its reason (it is a bug in the
 program, not an input to handle), never becomes an empty vocabulary in silence. -/
@@ -124,17 +140,30 @@ namespace Vocabulary
 /-- **The unit of a symbol.** -/
 def unit? (v : Vocabulary) (sym : String) : Option QUnit' := v.jargon.lookup sym
 
-/-- The unit of a symbol, in a kind. -/
-def unitOf? (v : Vocabulary) (sym : String) (k : Kind) : Option (QUnit k) :=
+
+/-- The unit of a symbol, in a dimension. -/
+def unitOf? (v : Vocabulary) (sym : String) (k : Dimension) : Option (QUnit k) :=
   match v.unit? sym with
-  | some u => if h : u.kind = k then some ⟨u, h⟩ else none
+  | some u => if h : u.dimension = k then some ⟨u, h⟩ else none
   | none => none
 
 /-- **Reads a unit** written with the vocabulary's symbols (`km/h`, `m·s^-2`). -/
 def parseUnit (v : Vocabulary) (text : String) : Option QUnit' := QUnit'.parseIn v.jargon v.bases text
 
-/-- The kinds the vocabulary names units of. -/
-def kinds (v : Vocabulary) : List Kind := (v.jargon.map (·.2.kind)).eraseDups
+/-- The kind of quantity a text names, if any: one the vocabulary names, or a ratio of two units of one dimension
+(`m/m`, a ratio of lengths, is not a plane angle in `rad`). -/
+def kindOf? (v : Vocabulary) (text : String) : Option String :=
+  match v.kinds.lookup text with
+  | some k => some k
+  | none => match text.splitOn "/" with
+    | [n, d] => match v.parseUnit n, v.parseUnit d with
+      | some a, some b => if a.dimension == b.dimension && a.dimension != Dimension.one then
+          some s!"ratio of {a.dimension.print}" else none
+      | _, _ => none
+    | _ => none
+
+/-- The dimensions the vocabulary names units of. -/
+def dimensions (v : Vocabulary) : List Dimension := (v.jargon.map (·.2.dimension)).eraseDups
 
 /-- The symbols of `b` added to the table `t`: refused when one names another unit there. -/
 def mergeJargon (t : Jargon) : Jargon → Except String Jargon
@@ -167,10 +196,17 @@ def writtenSymbol (v : Vocabulary) (u : QUnit') : Option String :=
   let syms := (v.jargon.filter (·.2 == u)).map (·.1)
   (syms.find? (!v.bases.contains ·)).or syms.head?
 
-/-- Both vocabularies write every unit they share with the same symbol: else a merge would write in the order of
+/-- A unit a codec chooses without naming it (quantity-spec TV4, D78): the base unit, or a power of ten of it. -/
+def unnamedChoice (f : Rat) : Bool :=
+  let tenPow (n : Nat) : Bool := match (toString n).toList with
+    | '1' :: zs => zs.all (· == '0')
+    | _ => false
+  (f.den == 1 && f.num > 0 && tenPow f.num.toNat) || (f.num == 1 && tenPow f.den)
+
+/-- Both vocabularies write every unit they share, among those a codec chooses unnamed, with the same symbol: else a merge would write in the order of
 the merge (`€` merged with `EUR$` wrote `5 €` or `5 EUR$`). -/
 def writesAgree (a b : Vocabulary) : Bool :=
-  b.jargon.all fun e => match a.writtenSymbol e.2, b.writtenSymbol e.2 with
+  b.jargon.all fun e => !unnamedChoice e.2.factor || match a.writtenSymbol e.2, b.writtenSymbol e.2 with
     | some x, some y => x == y
     | _, _ => true
 
@@ -179,13 +215,27 @@ theorem writesAgree_self (a : Vocabulary) : writesAgree a a = true := by
   intro e _
   split <;> simp_all
 
-/-- **Merges two vocabularies**: refused when a symbol names two different units, or when both write a unit they
-share with different symbols, so a merge reads and writes alike in either order. -/
+/-- Whether two lists of kinds agree: no text named by both with two kinds (quantity-spec D89). -/
+def kindsAgree (a b : List (String × String)) : Bool :=
+  b.all fun (t, k) => match a.lookup t with | some k' => k' == k | none => true
+
+/-- **Merges two vocabularies**: refused when a symbol names two different units, when both write a unit they
+share with different symbols, or when a text names two kinds, so a merge reads and writes alike in either order. -/
 def merge (a b : Vocabulary) : Except String Vocabulary := do
   let t ← mergeJargon a.jargon b.jargon
-  if h : t.checked = true ∧ writesAgree a b = true then
-    return ⟨t, (a.bases ++ b.bases).eraseDups, h.1, basesValid_merge a.basesChecked b.basesChecked⟩
-  else throw "the merged symbols clash, or both write a unit with different symbols"
+  if h : t.checked = true ∧ writesAgree a b = true ∧ kindsAgree a.kinds b.kinds = true then
+    return ⟨t, (a.bases ++ b.bases).eraseDups, h.1, basesValid_merge a.basesChecked b.basesChecked,
+      a.kinds ++ b.kinds.filter fun (t, _) => (a.kinds.lookup t).isNone⟩
+  else throw "the merged symbols clash, both write a unit with different symbols, or a text names two kinds"
+
+/-- **The vocabulary with kinds named** by text (quantity-spec D89): each text must read as a unit of it; a text
+naming a kind already named otherwise is refused. -/
+def withKinds (v : Vocabulary) (ks : List (String × String)) : Except String Vocabulary := do
+  for (t, k) in ks do
+    if (v.parseUnit t).isNone then throw s!"the text {t} names no unit of the vocabulary"
+    if k.isEmpty then throw s!"the text {t} names a kind with no name"
+  if !kindsAgree v.kinds ks || !kindsAgree ks ks then throw "a text names two kinds"
+  return { v with kinds := v.kinds ++ ks.filter fun (t, _) => (v.kinds.lookup t).isNone }
 
 theorem mergeJargon_lookup {t b c : Jargon} (h : mergeJargon t b = .ok c) (s : String) :
     c.lookup s = (t.lookup s).or (b.lookup s) := by
@@ -293,14 +343,14 @@ theorem merge_assoc {a b c ab bc l r : Vocabulary} (hab : a.merge b = .ok ab) (h
   rw [merge_unit hl, merge_unit hab, merge_unit hr, merge_unit hbc, Option.or_assoc]
 
 /-- **Merging is idempotent**: a vocabulary merged with itself is itself (its symbols are distinct, being checked). -/
-theorem merge_self (a : Vocabulary) :
+theorem merge_self (a : Vocabulary) (hk : kindsAgree a.kinds a.kinds = true) :
     (a.merge a).map (fun c => (c.jargon, c.bases)) = .ok (a.jargon, (a.bases ++ a.bases).eraseDups) := by
   have hc := a.checked
   have hn : (a.jargon.map (·.1)).Nodup := by
     simp only [Jargon.checked, Jargon.valid, Bool.and_eq_true, decide_eq_true_eq] at hc; exact hc.1.2
   unfold merge
   rw [mergeJargon_all fun e he => lookup_of_mem hn he]
-  simp [bind, Except.bind, hc, writesAgree_self, Except.map, pure, Except.pure]
+  simp [bind, Except.bind, hc, hk, writesAgree_self, Except.map, pure, Except.pure]
 
 /-- The symbols naming a unit, in declaration order (the first is written). -/
 def symbolsOf (v : Vocabulary) (u : QUnit') : List String := (v.jargon.filter (·.2 == u)).map (·.1)

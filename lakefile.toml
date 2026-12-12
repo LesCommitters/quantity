@@ -8,3 +8,12 @@ roots = ["Quantity"]
 [[lean_exe]]
 name = "qbench"
 root = "QBench"
+
+[[lean_exe]]
+name = "spec"
+root = "Spec"
+srcDir = "tools/spec"
+
+[[lean_lib]]
+name = "SpecProbes"
+srcDir = "tools/spec"

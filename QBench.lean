@@ -5,11 +5,11 @@ open Quantity
 instance : Inhabited (Quantity SI.length) := ⟨Quantity.make 0 SI.m⟩
 
 /-- A realistic kind of four entries with long names (cents·poste⁻¹·jour⁻¹·lot), varied by `i`. -/
-def mk (i : Nat) : Kind :=
-  ((((Kind.base! s!"copropriete_cents{i % 7}").mul ((Kind.base "poste_budgetaire").inv)).mul
-    ((Kind.base "jour_calendaire").zpow (-1))).mul (Kind.base "lot_numero"))
+def mk (i : Nat) : Dimension :=
+  ((((Dimension.base! s!"copropriete_cents{i % 7}").mul ((Dimension.base "poste_budgetaire").inv)).mul
+    ((Dimension.base "jour_calendaire").zpow (-1))).mul (Dimension.base "lot_numero"))
 
-def oldEq (a b : Kind) : Bool := decide (a.entries = b.entries)
+def oldEq (a b : Dimension) : Bool := decide (a.entries = b.entries)
 
 /-- One timed loop: `n` iterations of `step i`, sequenced in IO between the two clock reads (a pure loop may be
 hoisted or moved by the optimizer); the sum is printed so nothing is dead. -/
@@ -29,15 +29,15 @@ def main (args : List String) : IO Unit := do
   -- every name built at run time (no string literal shared between kinds)
   let salt := args.length
   let names : Array String := #[s!"poste_budgetaire{salt}", s!"jour_calendaire{salt}", s!"lot_numero{salt}"]
-  let mkR (i : Nat) : Kind :=
-    ((((Kind.base! s!"copropriete_cents{i % 7}{salt}").mul ((Kind.base! names[0]!).inv)).mul
-      ((Kind.base! names[1]!).zpow (-1))).mul (Kind.base! names[2]!))
-  let ks : Array Kind := (List.range 64).toArray.map mkR
+  let mkR (i : Nat) : Dimension :=
+    ((((Dimension.base! s!"copropriete_cents{i % 7}{salt}").mul ((Dimension.base! names[0]!).inv)).mul
+      ((Dimension.base! names[1]!).zpow (-1))).mul (Dimension.base! names[2]!))
+  let ks : Array Dimension := (List.range 64).toArray.map mkR
   -- equal kinds, every object built separately (fresh strings too)
-  let ks2 : Array Kind := (List.range 64).toArray.map fun i =>
-    ((((Kind.base! s!"copropriete_cents{(i + 63) % 7}{salt}").mul ((Kind.base! (names[0]! ++ "")).inv)).mul
-      ((Kind.base! (names[1]! ++ "")).zpow (-1))).mul (Kind.base! (names[2]! ++ "")))
-  let shared : Array Kind := ((Interner.mk {} : Interner Kind).internAll ks.toList).2.toArray
+  let ks2 : Array Dimension := (List.range 64).toArray.map fun i =>
+    ((((Dimension.base! s!"copropriete_cents{(i + 63) % 7}{salt}").mul ((Dimension.base! (names[0]! ++ "")).inv)).mul
+      ((Dimension.base! (names[1]! ++ "")).zpow (-1))).mul (Dimension.base! (names[2]! ++ "")))
+  let shared : Array Dimension := ((Interner.mk {} : Interner Dimension).internAll ks.toList).2.toArray
   let text := s!"Cents·Poste^-{salt + 1}·Jour^-1"
   let b (x : Bool) : Nat := if x then 1 else 0
   time "baseline: the loop alone (index, read, sum)" n fun i => (ks[i % 64]!).entries.length
@@ -49,12 +49,12 @@ def main (args : List String) : IO Unit := do
   -- two slots holding the same interned kind (i and i + 7: equal names, one object)
   time "equality, equal shared, structural" n fun i => b (oldEq shared[i % 57]! shared[i % 57 + 7]!)
   time "equality, equal shared, pointer" n fun i => b (shared[i % 57]! == shared[i % 57 + 7]!)
-  time "parse a 3-entry kind" (n / 10) fun i => ((Kind.parse (text ++ (if i == 0 then "" else ""))).map (·.entries.length)).getD 0
-  time "intern 64 kinds (7 distinct)" (n / 64) fun i => ((Interner.mk {} : Interner Kind).internAll (if i < 0 then [] else ks.toList)).1.size
-  let bases : Array Kind := (List.range 7).toArray.map fun i => Kind.base! s!"copropriete_cents{i + salt}"
-  let poste := (Kind.base! names[0]!).inv
-  let jour := (Kind.base! names[1]!).zpow (-1)
-  let lot := Kind.base! names[2]!
+  time "parse a 3-entry kind" (n / 10) fun i => ((Dimension.parse (text ++ (if i == 0 then "" else ""))).map (·.entries.length)).getD 0
+  time "intern 64 kinds (7 distinct)" (n / 64) fun i => ((Interner.mk {} : Interner Dimension).internAll (if i < 0 then [] else ks.toList)).1.size
+  let bases : Array Dimension := (List.range 7).toArray.map fun i => Dimension.base! s!"copropriete_cents{i + salt}"
+  let poste := (Dimension.base! names[0]!).inv
+  let jour := (Dimension.base! names[1]!).zpow (-1)
+  let lot := Dimension.base! names[2]!
   time "create: 3 products of prebuilt kinds" n fun i => (((bases[i % 7]!.mul poste).mul jour).mul lot).entries.length
   for (label, fresh) in [("create, cached: 3 products by lookup (shared operands)", false),
                          ("create, cached: 3 products by lookup (operands rebuilt, equal)", true)] do
@@ -63,7 +63,7 @@ def main (args : List String) : IO Unit := do
       let mut cache : ProductCache := {}
       let mut c := 0
       for i in [0:n] do
-        let a := if fresh then Kind.base! s!"copropriete_cents{i % 7 + salt}" else bases[i % 7]!
+        let a := if fresh then Dimension.base! s!"copropriete_cents{i % 7 + salt}" else bases[i % 7]!
         let (c1, ⟨k1, _⟩) := cache.mul a poste
         let (c2, ⟨k2, _⟩) := c1.mul k1 jour
         let (c3, ⟨k3, _⟩) := c2.mul k2 lot
@@ -106,7 +106,7 @@ def main (args : List String) : IO Unit := do
   time "add (km + km)" n fun i => ((qs[i % 64]! + qs[(i + 1) % 64]!).amount.val.den)
   time "add (km + m)" n fun i => ((qs[i % 64]! + Quantity.make (Decimal.make i 0) SI.m).amount.val.den)
   time "convert km to m" n fun i => ok (qs[i % 64]!.convert SI.m)
-  let pk := (Kind.parse "kg·m^2·s^-3").getD Kind.one
+  let pk := (Dimension.parse "kg·m^2·s^-3").getD Dimension.one
   let mW : QUnit pk := ⟨QUnit'.decimal pk (-3), rfl⟩
   if let some dBm := LogScale.make? (Quantity.make 1 mW) 10 10 1 false "dBm" then
     time "level, exact or none" (n / 10) fun i => ok (dBm.level (Quantity.make (Decimal.make (i % 97 + 1) 0) mW))

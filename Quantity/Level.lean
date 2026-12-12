@@ -352,7 +352,7 @@ steps for each factor `base` of a power quantity; a field quantity (an amplitude
 - pH (from `1 mol/L`): base 10, 1 per base, exponent 1, negated.
 
 The neper (base `e`) is no scale here: `e` is not rational, so no neper level is exact. -/
-structure LogScale (k : Kind) where
+structure LogScale (k : Dimension) where
   reference : Quantity k
   refPos : 0 < reference.value
   base : Nat
@@ -374,7 +374,7 @@ abbrev Gain := Decimal
 
 namespace LogScale
 
-variable {k : Kind}
+variable {k : Dimension}
 
 /-- **A scale**, checked: `none` unless the reference is positive, the base above 1 and steps positive. -/
 def make? (reference : Quantity k) (base perBase exponent : Nat) (negated : Bool) (symbol : String) :
@@ -613,8 +613,7 @@ def levelFloor (s : LogScale k) (x : Quantity k) (decimals : Nat) : Outcome Leve
 
 theorem decimal_val_shift (N : Int) (decimals : Nat) :
     (Decimal.make N (-(decimals : Int))).val = N / (10 : Rat) ^ decimals := by
-  show _ * (10 : Rat) ^ (-(decimals : Int)) = _
-  rw [Rat.zpow_neg, Rat.zpow_natCast, Rat.div_def]
+  rw [Decimal.val_make, Rat.zpow_neg, Rat.zpow_natCast, Rat.div_def]
 
 /-- The rounded level `d` has a certificate: the level is in `[N, N+1)` steps of `10^-decimals`, which is
 `b^N ≤ oriented^(|steps|·10^decimals) < b^(N+1)`, and `d` is `N` of them. -/
@@ -750,5 +749,83 @@ theorem Level.add_add (l : Level) (g h : Gain) : (l.add g).add h = l.add (g + h)
   cases l with
   | nothing => rfl
   | finite d => simp only [add, Level.finite.injEq]; apply Decimal.ext; simp; grind
+
+/-! ## Levels on their scale -/
+
+/-- **A level on its scale**: a level that keeps its reference. Levels of one kind combine as points: a gain added, the
+gain between two; levels of different references are re-referenced exactly, never confused. A level plus a level,
+or a gain minus a level, has no operation: levels are points, gains their displacements. Levels of different kinds
+(power, voltage) do not meet: their scales are of different kinds. -/
+structure ScaledLevel (k : Dimension) where
+  scale : LogScale k
+  level : Level
+
+namespace ScaledLevel
+
+variable {k : Dimension}
+
+/-- Whether two scales count the same steps: the same base, steps per base, exponent and direction. -/
+def sameSteps (a b : LogScale k) : Bool :=
+  a.base == b.base && a.perBase == b.perBase && a.exponent == b.exponent && a.negated == b.negated
+
+/-- **A level re-referenced** on another scale, exactly. Counting the same steps, it moves by the steps between the
+references (`nonTerminating` unless their ratio is a power of the base): `33 dBm` is `3 dBW`. Counting other steps,
+it goes through its quantity (`nonTerminating` unless that is exact on the other scale). -/
+def rebase (l : ScaledLevel k) (s : LogScale k) : Outcome (ScaledLevel k) :=
+  if sameSteps l.scale s then
+    match l.level with
+    | .nothing => .ok ⟨s, .nothing⟩
+    | .finite _ => (s.gain (l.scale.reference.value / s.reference.value)).map fun g => ⟨s, l.level.add g⟩
+  else do
+    let x ← l.scale.toQuantity l.level
+    let m ← s.level x
+    pure ⟨s, m⟩
+
+/-- **The gain from a level to another**, in the steps of the first's scale: the second re-referenced on it, then the
+difference (`outOfDomain` from or to `nothing`, an infinite gain). -/
+def gainTo (a b : ScaledLevel k) : Outcome Gain := do
+  let b' ← b.rebase a.scale
+  a.level.gainTo b'.level
+
+/-- **A level moved by a gain**, in its scale's steps. -/
+def add (l : ScaledLevel k) (g : Gain) : ScaledLevel k := ⟨l.scale, l.level.add g⟩
+
+/-- **The quantity at a level** on its scale. -/
+def toQuantity (l : ScaledLevel k) : Outcome (Quantity k) := l.scale.toQuantity l.level
+
+end ScaledLevel
+
+/-! ## Nepers: rounded, certified
+
+A neper is a natural logarithm: `1 Np = 20 lg e dB`, so a conversion between nepers and decibels multiplies or
+divides by `ln 10`, which is irrational. Rounded, it is exact: `ln 10` is bracketed by rationals, narrowed until both
+ends round alike; the value is never a rounding boundary (an irrational times a nonzero rational), so the narrowing
+ends. -/
+
+/-- `ln z` between two rationals, from `n` terms of `ln z = 2 Σ y^(2k+1)/(2k+1)`, `y = (z-1)/(z+1)` in `(0, 1)`: the
+partial sum below, and above it the sum plus a bound of the rest, `2 y^(2n+1) / ((2n+1)(1 - y²))`. -/
+def lnSeries (y : Rat) (n : Nat) : Rat × Rat :=
+  let s := (List.range n).foldl (fun acc k => acc + 2 * y ^ (2 * k + 1) / ((2 * k + 1 : Nat) : Rat)) 0
+  (s, s + 2 * y ^ (2 * n + 1) / (((2 * n + 1 : Nat) : Rat) * (1 - y * y)))
+
+/-- `ln 10` between two rationals: `3 ln 2 + ln (5/4)`, with `y = 1/3` and `y = 1/9`. -/
+def ln10Within (n : Nat) : Rat × Rat :=
+  let (a, b) := lnSeries (1 / 3) n
+  let (c, d) := lnSeries (1 / 9) n
+  (3 * a + c, 3 * b + d)
+
+/-- **`c × ln 10`, or `c / ln 10`, rounded** to `decimals` by `mode`, certified: `outOfRange` if the narrowing does not
+settle within its budget (it settles for every rational `c`; the budget only bounds the work). -/
+def roundLn10 (c : Rat) (divide : Bool) (decimals : Nat) (mode : RoundingMode) : Outcome Decimal :=
+  if c = 0 then .ok (Decimal.make 0 0) else
+  let scale : Rat := (10 : Rat) ^ decimals
+  let at' (l : Rat) : Int := roundRat ((if divide then c / l else c * l) * scale) mode
+  let rec go (n : Nat) (fuel : Nat) : Outcome Decimal :=
+    let (lo, hi) := ln10Within n
+    if at' lo == at' hi then .ok (Decimal.make (at' lo) (-(decimals : Int)))
+    else match fuel with
+      | 0 => .error .outOfRange
+      | f + 1 => go (2 * n) f
+  go 8 12
 
 end Quantity

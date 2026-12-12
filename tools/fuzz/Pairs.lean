@@ -19,10 +19,10 @@ def mkNotation (r : Rng) : Notation × Rng := Id.run do
   let rd : Reading := { (if strict then Reading.strict else Reading.lenient) with fractions := rfr, parentheses := rpar }
   let rd := { rd with excessDecimals := match ex % 3 with | 0 => .keep | 1 => .reject | _ => .round }
   let n : Notation := { ({} : Notation) with fractions := fr }
-  let n := { n with precision := if prec % 3 == 0 then none else some { scale := prec % 4, mode := .halfEven } }
-  let n := { n with unit := match uc % 3 with | 0 => .asIs | 1 => .base | _ => .compact }
+  let n := { n with precision := if prec % 3 == 0 then none else some { scale := some (prec % 4 : Nat), mode := .halfEven } }
+  let n := { n with unit := match uc % 3 with | 0 => .preferred [("m", ["km", "m", "mm"])] | 1 => .base | _ => .compact }
   let n := { n with read := rd }
-  let n := { n with precisionBy := match pb % 4 with | 0 => [] | 1 => [("m", { scale := 1, mode := .halfEven })] | 2 => [("m", { scale := 5, mode := .halfEven })] | _ => [("s", { scale := 0, mode := .halfEven })] }
+  let n := { n with precisionBy := match pb % 4 with | 0 => [] | 1 => [("m", { scale := some (1 : Nat), mode := .halfEven })] | 2 => [("m", { scale := some (5 : Nat), mode := .halfEven })] | _ => [("s", { scale := some (0 : Nat), mode := .halfEven })] }
   (n, r)
 def main (args : List String) : IO Unit := do
   let mut r : Rng := ⟨(args.headD "1").toNat!.toUInt64⟩
@@ -42,7 +42,7 @@ def main (args : List String) : IO Unit := do
         let (i, r1) := r.next; r := r1
         let (m, r1) := r.next; r := r1
         let u : QUnit' := us[i % us.size]!
-        let x : Quantity u.kind := Quantity.make (Decimal.make ((m % 200000 : Nat) - 100000 : Int) (-3)) ⟨u, rfl⟩
+        let x : Quantity u.dimension := Quantity.make (Decimal.make ((m % 200000 : Nat) - 100000 : Int) (-3)) ⟨u, rfl⟩
         match p.encode x with
         | .error _ => pure ()
         | .ok t =>
@@ -51,5 +51,5 @@ def main (args : List String) : IO Unit := do
           let read : Option Rat := (p.decode t).toOption.map fun (q : Σ k, Quantity k) => q.2.value
           if read != wrote then
             fails := fails + 1
-            if fails ≤ 6 then IO.println s!"FAIL text={repr t} encoder reads {wrote} decoder reads {read} enc.fractions={ne.fractions} dec.read.fractions={nd.read.fractions} dec.fractions={nd.fractions} dec.prec={nd.precision.map (·.scale)} enc.prec={ne.precision.map (·.scale)}"
+            if fails ≤ 6 then IO.println s!"FAIL text={repr t} encoder reads {wrote} decoder reads {read} enc.fractions={ne.fractions} dec.read.fractions={nd.read.fractions} dec.fractions={nd.fractions} dec.prec={nd.precision.bind (·.scale)} enc.prec={ne.precision.bind (·.scale)}"
   IO.println s!"pairs={pairs} fails={fails}"

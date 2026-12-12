@@ -4,11 +4,11 @@ public import Quantity.Unit
 
 @[expose] public section
 /-!
-# Quantities: an exact decimal amount in a unit of a kind
+# Quantities: an exact decimal amount in a unit of a dimension
 
-`Quantity k` is an amount (an exact decimal) in a unit whose kind is `k`: the kind is in the type, so a sum of metres
-and seconds does not compile, and a product's kind is the product of kinds (`mul : Quantity a → Quantity b →
-Quantity (a.mul b)`). Every quantity has a **value**, its amount times its unit's factor: the quantity in its kind's
+`Quantity k` is an amount (an exact decimal) in a unit whose dimension is `k`: the dimension is in the type, so a sum of metres
+and seconds does not compile, and a product's dimension is the product of dimensions (`mul : Quantity a → Quantity b →
+Quantity (a.mul b)`). Every quantity has a **value**, its amount times its unit's factor: the quantity in its dimension's
 base unit, an exact rational. Every operation is specified on values, and proved:
 
 - **Exact.** Sums, differences, products, conversions into a unit they fit and integer powers keep the exact value
@@ -82,31 +82,60 @@ theorem split_val (q : Rat) : (split q).1.val * (split q).2.1 = q := by
   grind
 
 /-- A unit times a positive factor. -/
-def QUnit'.times (u : QUnit') (f : {f : Rat // 0 < f}) : QUnit' := ⟨u.kind, u.factor * f.1, Rat.mul_pos u.pos f.2⟩
+def QUnit'.times (u : QUnit') (f : {f : Rat // 0 < f}) : QUnit' := ⟨u.dimension, u.factor * f.1, Rat.mul_pos u.pos f.2⟩
 
-/-- **A quantity**: an exact decimal amount in a unit of kind `k`. -/
-structure Quantity (k : Kind) where
+/-- **A quantity**: an exact decimal amount in a unit of dimension `k`. -/
+structure Quantity (k : Dimension) where
   unit : QUnit'
   amount : Decimal
-  kind_eq : unit.kind = k
+  dimension_eq : unit.dimension = k
+  /-- Its kind of quantity, when it names one (VIM 1.2: an absorbed dose in `Gy`, a dose equivalent in `Sv`, both
+  `J/kg`): quantities of two kinds do not add or compare; one of no kind takes the other's. Not part of the value. -/
+  kind : Option String := none
 
 namespace Quantity
 
-variable {k a b : Kind}
+variable {k a b : Dimension}
 
-/-- **The value**: the quantity in its kind's base unit, exactly. -/
+/-- **The value**: the quantity in its dimension's base unit, exactly. -/
 def value (q : Quantity k) : Rat := q.amount.val * q.unit.factor
 
 /-- A quantity of an amount in a unit. -/
-def make (amount : Decimal) (u : QUnit k) : Quantity k := ⟨u.1, amount, u.2⟩
+def make (amount : Decimal) (u : QUnit k) : Quantity k := ⟨u.1, amount, u.2, none⟩
 
 @[simp] theorem value_make (d : Decimal) (u : QUnit k) : (make d u).value = d.val * u.1.factor := rfl
 
-/-- The unit of a quantity, its kind in the type. -/
-def qunit (q : Quantity k) : QUnit k := ⟨q.unit, q.kind_eq⟩
+/-- **The range of an amount's power of ten** a quantity is made with: past it, `make?` refuses (`outOfRange`), as a
+value of a million digits is not computed with in useful time. -/
+def maxExponent : Nat := 100000
+
+/-- A quantity of `m × 10^e` in a unit: `outOfRange` when a non-zero amount's power of ten is past `maxExponent`. -/
+def make? (m : Int) (e : Int) (u : QUnit k) : Outcome (Quantity k) :=
+  if m = 0 then .ok (make 0 u) else if e.natAbs > maxExponent then .error .outOfRange else .ok (make (Decimal.make m e) u)
+
+/-- The unit of a quantity, its dimension in the type. -/
+def qunit (q : Quantity k) : QUnit k := ⟨q.unit, q.dimension_eq⟩
 
 /-- **A quantity of a value in a unit**, when the value has a decimal amount there (proved by `h`). -/
-def ofValue (u : QUnit k) (v : Rat) (h : IsDecimal (v / u.1.factor)) : Quantity k := ⟨u.1, ⟨_, h⟩, u.2⟩
+def ofValue (u : QUnit k) (v : Rat) (h : IsDecimal (v / u.1.factor)) : Quantity k := ⟨u.1, ⟨_, h⟩, u.2, none⟩
+
+/-- The kind two quantities of one kind share (VIM 1.2): the one either names, a quantity of no kind taking the other's.
+Two kinds named are not one: `kindsAgree` tells. -/
+def joinKind (a b : Option String) : Option String := a.or b
+
+/-- Whether two quantities may meet in an operation of one kind: at most one kind named between them. -/
+def kindsAgree (x : Quantity a) (y : Quantity b) : Bool :=
+  match x.kind, y.kind with
+  | some p, some q => p == q
+  | _, _ => true
+
+/-- The quantity as one of a kind (`none`: of no kind); its value unchanged. -/
+def withKind (q : Quantity k) (kind : Option String) : Quantity k := { q with kind }
+
+@[simp] theorem withKind_unit (q : Quantity k) (o : Option String) : (q.withKind o).unit = q.unit := rfl
+@[simp] theorem withKind_amount (q : Quantity k) (o : Option String) : (q.withKind o).amount = q.amount := rfl
+@[simp] theorem value_withKind (q : Quantity k) (o : Option String) : (q.withKind o).value = q.value := rfl
+@[simp] theorem withKind_kind (q : Quantity k) (o : Option String) : (q.withKind o).kind = o := rfl
 
 @[simp] theorem value_ofValue (u : QUnit k) (v : Rat) (h) : (ofValue u v h).value = v := by
   have := Rat.ne_of_gt u.1.pos
@@ -151,9 +180,9 @@ instance : Ord (Quantity k) := ⟨compareValue⟩
 
 def min (x y : Quantity k) : Quantity k := if x ≤ y then x else y
 def max (x y : Quantity k) : Quantity k := if y ≤ x then x else y
-/-- **Clamped** to a range, as `Order.clamp`: the minimum first, then the maximum. -/
-def clamp (x lo hi : Quantity k) : Quantity k :=
-  if x < lo then (if hi < lo then hi else lo) else (if hi < x then hi else x)
+/-- **Clamped** to a range `[lo, hi]`: `outOfDomain` when the range is empty (`hi < lo`), as no value lies in it. -/
+def clamp (x lo hi : Quantity k) : Outcome (Quantity k) :=
+  if hi < lo then .error .outOfDomain else .ok (if x < lo then lo else if hi < x then hi else x)
 def between (x lo hi : Quantity k) : Bool := decide (lo ≤ x) && decide (x ≤ hi)
 
 theorem min_le_left (x y : Quantity k) : min x y ≤ x := by
@@ -176,22 +205,35 @@ theorem le_max_right (x y : Quantity k) : y ≤ max x y := by
 theorem min_mem (x y : Quantity k) : min x y = x ∨ min x y = y := by unfold min; split <;> simp
 theorem max_mem (x y : Quantity k) : max x y = x ∨ max x y = y := by unfold max; split <;> simp
 /-- A clamped value lies in a non-empty range. -/
-theorem clamp_between (x lo hi : Quantity k) (h : lo ≤ hi) : lo ≤ clamp x lo hi ∧ clamp x lo hi ≤ hi := by
-  rw [le_def] at h
-  rw [le_def, le_def]
-  unfold clamp
-  split <;> rename_i h1 <;> split <;> rename_i h2 <;> simp only [lt_def, Rat.not_lt] at h1 h2 <;>
-    constructor <;> first | exact Rat.le_refl | grind
+theorem clamp_between {x lo hi r : Quantity k} (h : clamp x lo hi = .ok r) : lo ≤ r ∧ r ≤ hi := by
+  unfold clamp at h
+  split at h
+  · simp at h
+  · rename_i h0; simp only [Except.ok.injEq] at h; subst h
+    simp only [lt_def, Rat.not_lt] at h0
+    rw [le_def, le_def]
+    by_cases h1 : x < lo
+    · simp only [h1, if_true]; simp only [lt_def] at h1; constructor <;> first | exact Rat.le_refl | grind
+    · simp only [h1, if_false]; simp only [lt_def, Rat.not_lt] at h1
+      by_cases h2 : hi < x
+      · simp only [h2, if_true]; simp only [lt_def] at h2; constructor <;> first | exact Rat.le_refl | grind
+      · simp only [h2, if_false]; simp only [lt_def, Rat.not_lt] at h2; constructor <;> grind
 
 /-! ## Conversion -/
 
-/-- **Exact conversion** into a unit of the kind: `nonTerminating` when the amount there has no finite decimal. -/
+/-- **Exact conversion** into a unit of the dimension: `nonTerminating` when the amount there has no finite decimal. -/
 def convert (q : Quantity k) (u : QUnit k) : Outcome (Quantity k) :=
-  if h : IsDecimal (q.value / u.1.factor) then .ok (ofValue u q.value h) else .error .nonTerminating
+  if h : IsDecimal (q.value / u.1.factor) then .ok ((ofValue u q.value h).withKind q.kind) else .error .nonTerminating
 
 theorem convert_value {q r : Quantity k} {u : QUnit k} (h : q.convert u = .ok r) : r.value = q.value ∧ r.unit = u.1 := by
   unfold convert at h; split at h
   · simp only [Except.ok.injEq] at h; subst h; exact ⟨value_ofValue .., rfl⟩
+  · simp at h
+
+/-- A conversion keeps the kind. -/
+theorem convert_kind {q r : Quantity k} {u : QUnit k} (h : q.convert u = .ok r) : r.kind = q.kind := by
+  unfold convert at h; split at h
+  · simp only [Except.ok.injEq] at h; subst h; rfl
   · simp at h
 
 /-- `nonTerminating` is honest: no amount in the unit has the quantity's value. -/
@@ -212,11 +254,13 @@ def maxScale : Nat := 1000000
 /-- Converts into a unit, rounding the amount to `scale` decimals by `mode`, with no bound on `scale`: see
 `convertRounded`. -/
 def convertRoundedWithin (q : Quantity k) (u : QUnit k) (scale : Nat) (mode : RoundingMode) : Quantity k :=
-  make (Decimal.make (roundRat (q.value / u.1.factor * (10 : Rat) ^ scale) mode) (-(scale : Int))) u
+  (make (Decimal.make (roundRat (q.value / u.1.factor * (10 : Rat) ^ scale) mode) (-(scale : Int))) u).withKind q.kind
 
 /-- Converts into a unit, rounding the amount to `scale` decimals by `mode`: `outOfRange` past `maxScale`. -/
 def convertRounded (q : Quantity k) (u : QUnit k) (scale : Nat) (mode : RoundingMode) : Outcome (Quantity k) :=
-  if scale > maxScale then .error .outOfRange else .ok (q.convertRoundedWithin u scale mode)
+  if scale > maxScale then .error .outOfRange else
+  if mode = .unnecessary ∧ (q.value / u.1.factor * (10 : Rat) ^ scale).den ≠ 1 then .error .inexact else
+  .ok (q.convertRoundedWithin u scale mode)
 
 /-- A rounded conversion is within one step (`10^-scale` of the unit) of the value. -/
 theorem convertRounded_within (q : Quantity k) (u : QUnit k) (scale : Nat) (mode : RoundingMode) :
@@ -224,7 +268,7 @@ theorem convertRounded_within (q : Quantity k) (u : QUnit k) (scale : Nat) (mode
     q.value - (q.convertRoundedWithin u scale mode).value < u.1.factor / (10 : Rat) ^ scale := by
   have hf := u.1.pos; have hp := ten_pow_pos scale
   have ⟨h1, h2⟩ := roundRat_within (q.value / u.1.factor * (10 : Rat) ^ scale) mode
-  simp only [convertRoundedWithin, value_make, Decimal.make]
+  simp only [convertRoundedWithin, value_withKind, value_make, Decimal.val_make]
   rw [Rat.zpow_neg, Rat.zpow_natCast]
   generalize roundRat (q.value / u.1.factor * (10 : Rat) ^ scale) mode = n at h1 h2 ⊢
   have hne := Rat.ne_of_gt hp; have hfne := Rat.ne_of_gt hf
@@ -243,7 +287,7 @@ theorem convertRounded_within (q : Quantity k) (u : QUnit k) (scale : Nat) (mode
   rw [Rat.one_mul] at b1 b2
   exact ⟨b1, b2⟩
 
-/-! ## The common unit of two units of a kind -/
+/-! ## The common unit of two units of a dimension -/
 
 /-- A positive factor dividing two positive factors a whole number of times (their rational gcd). -/
 def gcdFactor (x y : Rat) : Rat :=
@@ -285,7 +329,7 @@ theorem gcdFactor_div {x y : Rat} (hx : 0 < x) (hy : 0 < y) :
     have hm0 : (g : Rat) * (m' : Rat) = ((y.num.natAbs : Nat) : Rat) * (x.den : Rat) := hmq'.symm
     grind
 
-/-- **The unit two quantities of a kind combine in**: the first when the second converts into it exactly, else the
+/-- **The unit two quantities of a dimension combine in**: the first when the second converts into it exactly, else the
 second when the first converts into it exactly, else one whose factor divides both factors. -/
 def common (x y : QUnit k) :
     {u : QUnit k // IsDecimal (x.1.factor / u.1.factor) ∧ IsDecimal (y.1.factor / u.1.factor)} :=
@@ -320,15 +364,17 @@ theorem isDecimal_neg_in {x f : Rat} (hx : IsDecimal (x / f)) : IsDecimal (-x / 
 /-- **Sum**, exact, in the common unit. -/
 def add (x y : Quantity k) : Quantity k :=
   -- one unit (the usual case): the amounts added, no rational arithmetic on values
-  if x.unit = y.unit then ⟨x.unit, x.amount + y.amount, x.kind_eq⟩ else
-  ofValue (common x.qunit y.qunit).1 (x.value + y.value) (isDecimal_add_in (common_in x y).1 (common_in x y).2)
+  if x.unit = y.unit then ⟨x.unit, x.amount + y.amount, x.dimension_eq, joinKind x.kind y.kind⟩ else
+  (ofValue (common x.qunit y.qunit).1 (x.value + y.value) (isDecimal_add_in (common_in x y).1 (common_in x y).2)).withKind
+    (joinKind x.kind y.kind)
 
-def neg (x : Quantity k) : Quantity k := ⟨x.unit, -x.amount, x.kind_eq⟩
+def neg (x : Quantity k) : Quantity k := ⟨x.unit, -x.amount, x.dimension_eq, x.kind⟩
 /-- **Difference**, exact, in the common unit. -/
 def sub (x y : Quantity k) : Quantity k :=
-  if x.unit = y.unit then ⟨x.unit, x.amount - y.amount, x.kind_eq⟩ else
-  ofValue (common x.qunit y.qunit).1 (x.value - y.value) (by
-    rw [Rat.sub_eq_add_neg]; exact isDecimal_add_in (common_in x y).1 (isDecimal_neg_in (common_in x y).2))
+  if x.unit = y.unit then ⟨x.unit, x.amount - y.amount, x.dimension_eq, joinKind x.kind y.kind⟩ else
+  (ofValue (common x.qunit y.qunit).1 (x.value - y.value) (by
+    rw [Rat.sub_eq_add_neg]; exact isDecimal_add_in (common_in x y).1 (isDecimal_neg_in (common_in x y).2))).withKind
+    (joinKind x.kind y.kind)
 
 instance : Add (Quantity k) := ⟨add⟩
 instance : Neg (Quantity k) := ⟨neg⟩
@@ -380,21 +426,21 @@ theorem value_abs (x : Quantity k) : (abs x).value = Rat.abs x.value := by
       · rw [← h]; grind
     rw [Rat.abs_of_nonneg this]
 
-/-- **Product**: kinds multiply, units multiply, exact. -/
+/-- **Product**: dimensions multiply, units multiply, exact. -/
 def mul (x : Quantity a) (y : Quantity b) : Quantity (a.mul b) :=
-  ⟨x.unit.mul y.unit, x.amount * y.amount, by simp [QUnit'.mul, x.kind_eq, y.kind_eq]⟩
+  ⟨x.unit.mul y.unit, x.amount * y.amount, by simp [QUnit'.mul, x.dimension_eq, y.dimension_eq], none⟩
 
 @[simp] theorem value_mul (x : Quantity a) (y : Quantity b) : (mul x y).value = x.value * y.value := by
   simp only [mul, value, QUnit'.mul, Decimal.val_mul]; grind
 
-/-- **Exact quotient**: kinds divide, units divide, and the quotient of the amounts is split by `split` into a decimal
+/-- **Exact quotient**: dimensions divide, units divide, and the quotient of the amounts is split by `split` into a decimal
 amount and a factor of the unit, from its value alone: `1 km ÷ 4 h` is `0.25 km/h`, `1 km ÷ 3 min` is `1 km/min×1/3`
 (exactly `20 km/h`). Only a zero divisor has no quotient (`divide_divisionByZero`, `divide_ok`). -/
 def divide (x : Quantity a) (y : Quantity b) : Outcome (Quantity (a.div b)) :=
   if y.amount.val = 0 then .error .divisionByZero else
   let s := split (x.amount.val / y.amount.val)
   .ok ⟨(x.unit.div y.unit).times s.2, s.1,
-    by simp [QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv, Kind.div, x.kind_eq, y.kind_eq]⟩
+    by simp [QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv, Dimension.div, x.dimension_eq, y.dimension_eq], none⟩
 
 theorem value_zero_iff (y : Quantity b) : y.value = 0 ↔ y.amount.val = 0 := by
   have hf := Rat.ne_of_gt y.unit.pos
@@ -428,11 +474,11 @@ theorem divide_ok {x : Quantity a} {y : Quantity b} (h : y.value ≠ 0) : ∃ r,
 
 /-- An integer power with no bound on its size: see `pow`. -/
 def powWithin (x : Quantity k) : (n : Int) → Outcome (Quantity (k.zpow n))
-  | .ofNat m => .ok (make (x.amount.npow m) ⟨x.unit.pow (.ofNat m), by simp [QUnit'.pow, x.kind_eq]⟩)
+  | .ofNat m => .ok (make (x.amount.npow m) ⟨x.unit.pow (.ofNat m), by simp [QUnit'.pow, x.dimension_eq]⟩)
   | .negSucc m =>
     if x.amount.val = 0 then .error .divisionByZero else
     let s := split (x.amount.val ^ (m + 1))⁻¹
-    .ok (make s.1 ⟨(x.unit.pow (.negSucc m)).times s.2, by simp [QUnit'.times, QUnit'.pow, x.kind_eq]⟩)
+    .ok (make s.1 ⟨(x.unit.pow (.negSucc m)).times s.2, by simp [QUnit'.times, QUnit'.pow, x.dimension_eq]⟩)
 
 theorem powWithin_value {x : Quantity k} {n : Int} {r} (h : x.powWithin n = .ok r) : r.value = x.value ^ n := by
   unfold powWithin at h
@@ -461,24 +507,55 @@ def ratBits (r : Rat) : Nat := r.num.natAbs.log2 + 1 + r.den.log2 + 1
 /-- **The largest power computed**, in bits of amount and unit factor raised: `2^22`, over a million digits. -/
 def maxPowerBits : Nat := 2 ^ 22
 
-/-- **Integer power**: kinds and units raised; for a negative power, the reciprocal must exist (`divisionByZero`
-for zero), what has no finite decimal going into the unit's factor as for `divide`; `outOfRange` when the amount and unit factor raised would
-pass `maxPowerBits` (`(2 m).pow 10^11` panicked). -/
+/-- **The value-normal form**: the value as `split` writes it, a decimal amount in the dimension's base unit times the
+factor with no finite decimal; a function of the value alone (`normalForm_value`). -/
+def normalForm (x : Quantity k) : Quantity k :=
+  make (split x.value).1 ⟨⟨k, (split x.value).2.1, (split x.value).2.2⟩, rfl⟩
+
+theorem normalForm_value (x : Quantity k) : x.normalForm.value = x.value := by
+  show (split x.value).1.val * (split x.value).2.1 = x.value
+  exact split_val x.value
+
+/-- The bits a power by `n` computes, from the amount and the factor. -/
+def powerCost (x : Quantity k) (n : Int) : Nat := (ratBits x.amount.val + ratBits x.unit.factor) * n.natAbs
+
+/-- **Integer power**: dimensions and units raised; for a negative power, the reciprocal must exist (`divisionByZero`
+for zero), what has no finite decimal going into the unit's factor as for `divide`. `outOfRange` when the
+value-normal form raised would pass `maxPowerBits` (`(2 m).pow 10^11` panicked): a bound on the value, so equal
+values have the same powers; computed from the quantity as it is when that is within the bound too, else from its
+value-normal form. -/
 def pow (x : Quantity k) (n : Int) : Outcome (Quantity (k.zpow n)) :=
-  if (ratBits x.amount.val + ratBits x.unit.factor) * n.natAbs > maxPowerBits then .error .outOfRange
+  if x.normalForm.powerCost n > maxPowerBits then .error .outOfRange
+  else if x.powerCost n > maxPowerBits then x.normalForm.powWithin n
   else x.powWithin n
 
 theorem pow_value {x : Quantity k} {n : Int} {r} (h : x.pow n = .ok r) : r.value = x.value ^ n := by
   unfold pow at h; split at h
   · cases h
-  · exact powWithin_value h
+  · split at h
+    · rw [powWithin_value h, normalForm_value]
+    · exact powWithin_value h
+
+theorem powWithin_ne_outOfRange (x : Quantity k) (n : Int) : x.powWithin n ≠ .error .outOfRange := by
+  unfold powWithin; split
+  · simp
+  · split <;> simp
+
+/-- **A power's fate is the value's**: equal values are both raised or both `outOfRange`. -/
+theorem pow_outOfRange_iff {x : Quantity k} {n : Int} :
+    x.pow n = .error .outOfRange ↔ x.normalForm.powerCost n > maxPowerBits := by
+  unfold pow; split
+  · simp_all
+  · rename_i h; simp only [h, iff_false]; split
+    · exact powWithin_ne_outOfRange _ _
+    · exact powWithin_ne_outOfRange _ _
 
 /-! ## Factors -/
 
 /-- Times an integer. -/
-def timesInt (x : Quantity k) (n : Int) : Quantity k := ⟨x.unit, x.amount * Decimal.ofInt n, x.kind_eq⟩
+def timesInt (x : Quantity k) (n : Int) : Quantity k := ⟨x.unit, x.amount * Decimal.ofInt n, x.dimension_eq, x.kind⟩
 /-- Times a decimal. -/
-def timesDecimal (x : Quantity k) (d : Decimal) : Quantity k := ⟨x.unit, x.amount * d, x.kind_eq⟩
+def timesDecimal (x : Quantity k) (d : Decimal) : Quantity k := ⟨x.unit, x.amount * d, x.dimension_eq, x.kind⟩
 
 @[simp] theorem value_timesDecimal (x : Quantity k) (d : Decimal) : (x.timesDecimal d).value = x.value * d.val := by
   simp [timesDecimal, value]; grind
@@ -511,7 +588,7 @@ def decimalOfFloat (f : Float) : Outcome Decimal :=
 /-- Times a float, read as its shortest decimal: `outOfDomain` for `NaN` and infinities. -/
 def timesFloat (x : Quantity k) (f : Float) : Outcome (Quantity k) := (decimalOfFloat f).map x.timesDecimal
 
-/-- **A ratio** of two quantities of a kind, a plain number: exact, else why not. -/
+/-- **A ratio** of two quantities of a dimension, a plain number: exact, else why not. -/
 def ratio (x y : Quantity k) : Outcome Decimal :=
   if y.value = 0 then .error .divisionByZero else Decimal.ofRat (x.value / y.value)
 
@@ -526,23 +603,41 @@ theorem ratio_value {x y : Quantity k} {r} (h : ratio x y = .ok r) : r.val * y.v
 def ratioRounded (x y : Quantity k) (scale : Nat) (mode : RoundingMode) : Outcome Decimal :=
   if scale > maxScale then .error .outOfRange else
   if y.value = 0 then .error .divisionByZero else
+  if mode = .unnecessary ∧ (x.value / y.value * (10 : Rat) ^ scale).den ≠ 1 then .error .inexact else
   .ok (Decimal.make (roundRat (x.value / y.value * (10 : Rat) ^ scale) mode) (-(scale : Int)))
 
-/-- A quotient rounded to `scale` decimals of the quotient's unit: `divisionByZero` only. -/
-def divideRounded (x : Quantity a) (y : Quantity b) (scale : Nat) (mode : RoundingMode) :
+/-- **A quotient rounded** to `scale` decimals of a unit `u` of its dimension, by `mode`: the exact quotient rounded,
+so equal values have equal results (`1 km ÷ 3 m` and `1000 m ÷ 3 m` alike); a rounding has a unit, given, not the
+operands' units divided. `divisionByZero`, `outOfRange` past `maxScale`, `inexact` for a rounding `unnecessary`
+that would change it. -/
+def divideRounded (x : Quantity a) (y : Quantity b) (u : QUnit (a.div b)) (scale : Nat) (mode : RoundingMode) :
     Outcome (Quantity (a.div b)) :=
   if scale > maxScale then .error .outOfRange else
-  if y.amount.val = 0 then .error .divisionByZero else
-  .ok ⟨x.unit.div y.unit,
-    Decimal.make (roundRat (x.amount.val / y.amount.val * (10 : Rat) ^ scale) mode) (-(scale : Int)),
-    by simp [QUnit'.div, QUnit'.mul, QUnit'.inv, Kind.div, x.kind_eq, y.kind_eq]⟩
+  if y.value = 0 then .error .divisionByZero else
+  let t := x.value / y.value / u.1.factor * (10 : Rat) ^ scale
+  if mode = .unnecessary ∧ t.den ≠ 1 then .error .inexact else
+  .ok (make (Decimal.make (roundRat t mode) (-(scale : Int))) u)
 
-/-- **Equal within a tolerance**: `|x - y| ≤ |tolerance|`. -/
-def equalsWithin (x y tolerance : Quantity k) : Bool :=
-  decide (Rat.abs (x.value - y.value) ≤ Rat.abs tolerance.value)
-/-- **Equal within a relative rate**: `2·|x - y| ≤ (|x| + |y|)·|rate|`. -/
-def equalsWithinRelative (x y : Quantity k) (rate : Decimal) : Bool :=
-  decide (2 * Rat.abs (x.value - y.value) ≤ (Rat.abs x.value + Rat.abs y.value) * Rat.abs rate.val)
+/-- **Equal within a tolerance**: `|x - y| ≤ tolerance`; `outOfDomain` for a negative tolerance. -/
+def equalsWithin (x y tolerance : Quantity k) : Outcome Bool :=
+  if tolerance.value < 0 then .error .outOfDomain else .ok (decide (Rat.abs (x.value - y.value) ≤ tolerance.value))
+
+/-- How a relative tolerance is measured (Knuth, *TAOCP* 4.2.2): against the larger magnitude (`approximately`) or the
+smaller (`essentially`). -/
+inductive Relation where
+  | approximately | essentially
+  deriving DecidableEq, Repr, Inhabited
+
+/-- **Equal within a relative rate** (Knuth, *TAOCP* 4.2.2): `|x - y| ≤ rate·max(|x|, |y|)` approximately,
+`rate·min(|x|, |y|)` essentially; `outOfDomain` for a negative rate. -/
+def equalsWithinRelative (x y : Quantity k) (rate : Decimal) (relation : Relation := .approximately) : Outcome Bool :=
+  if rate.val < 0 then .error .outOfDomain else
+  let a := Rat.abs x.value
+  let b := Rat.abs y.value
+  let ref := match relation with
+    | .approximately => if a ≤ b then b else a
+    | .essentially => if a ≤ b then a else b
+  .ok (decide (Rat.abs (x.value - y.value) ≤ rate.val * ref))
 
 end Quantity
 

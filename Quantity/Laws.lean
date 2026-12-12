@@ -8,11 +8,11 @@ public import Quantity.Codec
 
 The laws proved elsewhere, packaged as the structures they make, so that they can be named and used generically:
 
-- dimensions and units are **commutative groups** (`CommGroup Kind`, `CommGroup QUnit'`);
-- a unit's dimension and its factor are **group morphisms** (`unitKind`, `unitFactor`): units are graded by
+- dimensions and units are **commutative groups** (`CommGroup Dimension`, `CommGroup QUnit'`);
+- a unit's dimension and its factor are **group morphisms** (`unitDimension`, `unitFactor`): units are graded by
   dimensions, and multiplying units multiplies their factors;
 - quantities multiply along their dimensions with **values multiplying** (`valueMul`): a graded morphism to `Rat`;
-- quantities of one kind **act** on points by translation, and gains act on levels (`Action`): points and levels are
+- quantities of one dimension **act** on points by translation, and gains act on levels (`Action`): points and levels are
   torsors, differences their displacements;
 - the exact logarithm is a morphism from products to sums (`exactLog_mul`, in `Level`).
 -/
@@ -60,20 +60,20 @@ theorem comp_assoc {δ : Type} [CommGroup δ] (h : GroupHom γ δ) (g : GroupHom
     (h.comp g).comp f = h.comp (g.comp f) := rfl
 end GroupHom
 
-instance : CommGroup Kind where
-  mul_assoc := Kind.mul_assoc
-  mul_comm := Kind.mul_comm
-  one_mul := Kind.one_mul
-  mul_inv := Kind.mul_inv
+instance : CommGroup Dimension where
+  mul_assoc := Dimension.mul_assoc
+  mul_comm := Dimension.mul_comm
+  one_mul := Dimension.one_mul
+  mul_inv := Dimension.mul_inv
 
 instance : One QUnit' := ⟨QUnit'.one⟩
 instance : Inv QUnit' := ⟨QUnit'.inv⟩
 
 instance : CommGroup QUnit' where
-  mul_assoc a b c := QUnit'.ext (Kind.mul_assoc _ _ _) (by show a.factor * b.factor * c.factor = a.factor * (b.factor * c.factor); grind)
-  mul_comm a b := QUnit'.ext (Kind.mul_comm _ _) (by show a.factor * b.factor = b.factor * a.factor; grind)
-  one_mul a := QUnit'.ext (Kind.one_mul _) (by show 1 * a.factor = a.factor; grind)
-  mul_inv a := QUnit'.ext (Kind.mul_inv _) (by
+  mul_assoc a b c := QUnit'.ext (Dimension.mul_assoc _ _ _) (by show a.factor * b.factor * c.factor = a.factor * (b.factor * c.factor); grind)
+  mul_comm a b := QUnit'.ext (Dimension.mul_comm _ _) (by show a.factor * b.factor = b.factor * a.factor; grind)
+  one_mul a := QUnit'.ext (Dimension.one_mul _) (by show 1 * a.factor = a.factor; grind)
+  mul_inv a := QUnit'.ext (Dimension.mul_inv _) (by
     show a.factor * a.factor⁻¹ = 1; have := Rat.ne_of_gt a.pos; grind)
 
 /-- **Positive rationals** under products: the group of unit factors. -/
@@ -88,18 +88,18 @@ instance : CommGroup PosRat where
   mul_inv a := Subtype.ext (show a.1 * a.1⁻¹ = 1 by have := Rat.ne_of_gt a.2; grind)
 
 /-- **A unit's dimension** is a morphism: units are graded by dimensions. -/
-def unitKind : GroupHom QUnit' Kind := ⟨QUnit'.kind, rfl, fun _ _ => rfl⟩
+def unitDimension : GroupHom QUnit' Dimension := ⟨QUnit'.dimension, rfl, fun _ _ => rfl⟩
 
 /-- **A unit's factor** is a morphism to the positive rationals. -/
 def unitFactor : GroupHom QUnit' PosRat := ⟨fun u => ⟨u.factor, u.pos⟩, rfl, fun _ _ => rfl⟩
 
 /-- **Values multiply along dimensions**: `value (x·y) = value x · value y`, the product landing in the product of the
 dimensions (a graded morphism). -/
-theorem valueMul {a b : Kind} (x : Quantity a) (y : Quantity b) :
-    (Quantity.mul x y).value = x.value * y.value ∧ (Quantity.mul x y).unit.kind = a * b := by
+theorem valueMul {a b : Dimension} (x : Quantity a) (y : Quantity b) :
+    (Quantity.mul x y).value = x.value * y.value ∧ (Quantity.mul x y).unit.dimension = a * b := by
   refine ⟨Quantity.value_mul x y, ?_⟩
-  show (x.unit.mul y.unit).kind = a.mul b
-  simp only [QUnit'.mul, x.kind_eq, y.kind_eq]
+  show (x.unit.mul y.unit).dimension = a.mul b
+  simp only [QUnit'.mul, x.dimension_eq, y.dimension_eq]
 
 /-- **An action** of displacements `D` (with zero and addition) on positions `P`, measured by `m`: acting by zero
 does nothing, acting twice is acting by the sum. -/
@@ -135,7 +135,7 @@ structure Bundled where
   inst : CommGroup carrier
 
 /-- **Commutative groups and their morphisms form a category**, which units, dimensions and factors live in
-(`unitKind`, `unitFactor` are morphisms of it). -/
+(`unitDimension`, `unitFactor` are morphisms of it). -/
 def CommGroups : Category where
   Obj := Bundled
   Hom a b := @GroupHom a.carrier b.carrier a.inst b.inst
@@ -157,11 +157,11 @@ def Functor.id (C : Category) : Functor C C := ⟨fun a => a, fun f => f, fun _ 
 
 /-- Units, dimensions, factors as objects of the category. -/
 def unitsObj : Bundled := ⟨QUnit', inferInstance⟩
-def kindsObj : Bundled := ⟨Kind, inferInstance⟩
+def dimensionsObj : Bundled := ⟨Dimension, inferInstance⟩
 def factorsObj : Bundled := ⟨PosRat, inferInstance⟩
 
 /-- The grading of units by dimensions, as a morphism of the category. -/
-def gradingHom : CommGroups.Hom unitsObj kindsObj := unitKind
+def gradingHom : CommGroups.Hom unitsObj dimensionsObj := unitDimension
 /-- The factors of units, as a morphism of the category. -/
 def factorHom : CommGroups.Hom unitsObj factorsObj := unitFactor
 

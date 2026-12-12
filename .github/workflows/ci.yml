@@ -12,7 +12,7 @@ jobs:
         with:
           test: false
           lint: false
-      - name: Golden conformance
-        run: lake env lean --run tools/golden/Golden.lean tools/golden/data
+      - name: Conformance (the quantity-spec suite, every case)
+        run: lake exe spec
       - name: Fuzz
         run: sh tools/fuzz/run.sh 1

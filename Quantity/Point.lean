@@ -6,14 +6,14 @@ public import Quantity.Share
 /-!
 # Points on scales: temperatures and other affine quantities
 
-A scale has a unit and an origin, a quantity of its kind: the Celsius scale counts kelvins from `273.15 K`, the
+A scale has a unit and an origin, a quantity of its dimension: the Celsius scale counts kelvins from `273.15 K`, the
 Fahrenheit scale degrees of `5/9 K` from `459.67` of them. A point is an offset on a scale; its **absolute** quantity
 is the offset plus the origin. Points are not quantities: two points do not add, a point and a difference do. Proved,
 on absolute values (points over quantities, as positions over displacements):
 
 - `difference p q` is the difference of their absolute quantities, whatever their scales (`value_difference`);
-- a scale may have a lowest point (absolute zero): no point is below it (`lowest_le`); making, moving or
-  converting a point below it is `outOfDomain`;
+- a scale may have a lowest point, for a domain that has one: no point is below it (`lowest_le`); making, moving or
+  converting a point below it is `outOfDomain` (the SI temperature scales have none);
 - `translate` moves by a quantity (`absolute_translate`), translations compose (`translate_translate`) and the
   difference undoes them (`translate_difference`);
 - conversion to another scale keeps the absolute quantity (`convert_absolute`), exactly or not at all
@@ -22,10 +22,10 @@ on absolute values (points over quantities, as positions over displacements):
 
 namespace Quantity
 
-/-- **A scale** of a kind: a unit, an origin, a symbol (`°C`: kelvins from `273.15 K`), and the lowest absolute
-quantity a point may have, if any (absolute zero for temperatures: no point is below `0 K` on any temperature
-scale). -/
-structure Scale (k : Kind) where
+/-- **A scale** of a dimension: a unit, an origin, a symbol (`°C`: kelvins from `273.15 K`), and the lowest absolute
+quantity a point may have, if the domain has one (the SI temperature scales have none: negative absolute
+temperatures exist in physics). -/
+structure Scale (k : Dimension) where
   unit : QUnit k
   origin : Quantity k
   symbol : String
@@ -37,24 +37,24 @@ def Scale.admits (s : Scale k) (v : Rat) : Bool :=
   | none => true
   | some l => decide (l.value ≤ v)
 
-/-- **A point** on a scale: its offset from the scale's origin, with the proof that the scale admits it (a
-temperature is never below absolute zero). -/
-structure Point (k : Kind) where
+/-- **A point** on a scale: its offset from the scale's origin, with the proof that the scale admits it (at
+least its lowest point, where it has one). -/
+structure Point (k : Dimension) where
   scale : Scale k
   offset : Quantity k
   admitted : scale.admits (offset.value + scale.origin.value) = true
 
 namespace Point
 
-variable {k : Kind}
+variable {k : Dimension}
 
 open Quantity
 
-/-- **A point of an offset on a scale**: `outOfDomain` below the scale's lowest (`-300 °C`). -/
+/-- **A point of an offset on a scale**: `outOfDomain` below the scale's lowest, where it has one. -/
 def ofOffset? (s : Scale k) (offset : Quantity k) : Outcome (Point k) :=
   if h : s.admits (offset.value + s.origin.value) = true then .ok ⟨s, offset, h⟩ else .error .outOfDomain
 
-/-- A point of an amount on a scale (`30 °C`): `outOfDomain` below the scale's lowest (`-300 °C`). -/
+/-- A point of an amount on a scale (`30 °C`): `outOfDomain` below the scale's lowest, where it has one. -/
 def make? (amount : Decimal) (s : Scale k) : Outcome (Point k) := ofOffset? s (Quantity.make amount s.unit)
 
 /-- A point of an amount the program knows admitted (a constant): panics otherwise (a bug, not an input). -/
@@ -86,7 +86,7 @@ def difference (p q : Point k) : Quantity k := (p.offset - q.offset) + (p.scale.
     (difference p q).value = p.absolute.value - q.absolute.value := by
   simp [difference]; grind
 
-/-- **A point moved by a quantity**: `outOfDomain` below the scale's lowest (cooling past absolute zero). -/
+/-- **A point moved by a quantity**: `outOfDomain` below the scale's lowest, where it has one. -/
 def translate (p : Point k) (by' : Quantity k) : Outcome (Point k) := ofOffset? p.scale (p.offset + by')
 
 theorem ofOffset_ok {s : Scale k} {o : Quantity k} {r : Point k} (h : ofOffset? s o = .ok r) :
