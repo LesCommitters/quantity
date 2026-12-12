@@ -1,6 +1,6 @@
 {
-  "profile": "urn:quantity-spec:profile:quantity-lean:0.11.0",
-  "spec": "0.11.0",
+  "profile": "urn:quantity-spec:profile:quantity-lean:0.11.1",
+  "spec": "0.11.1",
   "about": "The Lean 4 library Quantity (LesCommitters/quantity): exact decimal amounts in units with exact rational factors, dimensions in the type, partial operations returning a reason. Its amounts are decimals (decimal-amounts); kinds of quantity told apart (Gy and Sv, N·m and J, declared kinds); integer powers only (integer-exponents); no unit with a factor in π (rational-only); no complex values (no-complex); no dates (no-calendar); no logarithmic units, its points held (no-logarithmic).",
   "operations": [
     "sum",

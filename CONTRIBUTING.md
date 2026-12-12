@@ -9,7 +9,8 @@ The toolchain is pinned in `lean-toolchain`. Every theorem rests on Lean's stand
 - `lake exe spec` runs the [quantity-spec](https://github.com/LesCommitters/quantity-spec) conformance suite vendored
   in `tools/spec/data` (its release and SHA-256 pinned in `pin.json`, the profile in `tools/spec/profile.json`), and
   tallies each operation: agreed, disagreed, not run. It fails on any disagreement, and on any case not run but those
-  whose input the host cannot express (`host:`, as an unbounded duration). `--op <name>` runs one operation,
+  the specification marks as needing a capability Lean's host lacks (`requires: ["unbounded-duration"]`: `Std.Time` has no
+  unbounded duration), which it reports by name. `--op <name>` runs one operation,
   `--report <file>` writes each disagreement, `--trace` names each case as it runs.
 - `tools/fuzz/run.sh [seed...]` runs property-based fuzzing of the codecs.
 - `lake exe qbench` runs the benchmark.

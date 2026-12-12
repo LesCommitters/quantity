@@ -736,6 +736,9 @@ def operatePoints (env : Env) (c : Json) (as : List Json) : Option (Run Json) :=
     pure (outcomeJson (x.convertRounded sc.unit n mode) valueJson)
   | _, _ => early "refused"
 
+/-- The host capabilities a case may require (D91) that Lean lacks: `Std.Time.Duration` is always finite. -/
+def hostLacks : List String := ["unbounded-duration"]
+
 /-- The operations of one kind (VIM 1.2): two kinds named among the operands are refused. -/
 def kindKeepingOps : List String := ["sum", "subtract", "compare", "min", "max", "ratio", "round", "allocate",
   "sumAll", "ratioRounded", "remainder", "divideAndRemainder", "isLessThan", "isLessThanOrEqualTo", "isGreaterThan",
@@ -833,7 +836,6 @@ partial def operate (env : Env) (c : Json) : Run Json := do
     return Json.mkObj [("within", Json.mkObj range)]
   if op == "toDuration" || op == "fromDuration" then
     let [a] := as.toList | early "malformed"
-    if (a.getObjValD "duration") != .null then gap "host: a duration Std.Time cannot hold (it has no unbounded one)"
     let x ← argOf env a
     let some t := x.refine SI.time | early "refused"
     if op == "toDuration" then
@@ -1156,12 +1158,18 @@ def main (args : List String) : IO UInt32 := do
   let mut gaps : Std.HashMap String Nat := {}
   let mut report : Array String := #[]
   let mut cases := 0
+  let mut skipped : Std.HashMap String Nat := {}
   for line in text.splitOn "\n" do
     if line.isEmpty then continue
     let .ok c := Json.parse line | throw (IO.userError s!"not JSON: {line}")
     let op := (str? c "op").getD ""
     if !ops.contains op then continue
     if only.any (· != op) then continue
+    -- a case whose input needs a capability this host lacks (D91): skipped by name, and no other
+    if let .ok needs := c.getObjValAs? (List String) "requires" then
+      if let some cap := needs.find? hostLacks.contains then
+        skipped := skipped.insert cap (skipped.getD cap 0 + 1)
+        continue
     cases := cases + 1
     if trace then IO.eprintln (str? c "about").get!
     let (a, d, g) := tally.getD op (0, 0, 0)
@@ -1194,9 +1202,8 @@ def main (args : List String) : IO UInt32 := do
   IO.println "not run, by cause:"
   for (why, n) in gapRows.toList.take 40 do IO.println s!"  {n} {why.take 120}"
   if let some p := reportPath then IO.FS.writeFile p (String.join (report.toList.map (· ++ "\n")))
-  -- an input the host cannot express (`host:`) is no gap of the library's; every other case agrees
-  let hostOnly := gaps.toList.foldl (fun n (why, k) => if why.startsWith "host:" then n + k else n) 0
-  return if td == 0 && tg == hostOnly then 0 else 1
+  for (cap, n) in skipped.toList do IO.println s!"skipped, the host lacking {cap} (D91): {n}"
+  return if td == 0 && tg == 0 then 0 else 1
 
 end Spec
 
