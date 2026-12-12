@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The library reads, writes and computes as quantity-spec 0.10.0 states, every operation of effect-quantity 0.7.0, and
+The library reads, writes and computes as quantity-spec 0.11.0 states (its own profile, quantity-lean: every operation of effect-quantity 0.7.0), and
 agrees with the whole suite.
 
 ### Breaking changes, and how to migrate

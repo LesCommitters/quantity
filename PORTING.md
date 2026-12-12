@@ -3,7 +3,7 @@
 Every feature of effect-quantity 0.7.0 (`@lescommitters/effect-quantity`: `Dimension.ts`, `Quantity.ts`,
 `QuantityKind.ts`, `QuantityPoint.ts`, `QuantitySI.ts`, `QuantityCodec.ts`, `QuantityCompiler.ts`,
 `QuantitySchema.ts`), and the logarithmic levels designed alongside them, with their state here. Both libraries run
-the quantity-spec 0.10.0 suite with every operation of the profile quantity-ts; this one agrees on every case
+the quantity-spec 0.11.0 suite with the same operations and levels (profiles quantity-ts and quantity-lean); this one agrees on every case
 (`lake exe spec`) but an unbounded duration, which `Std.Time` cannot hold. Update the **Lean** column in
 the commit that ports a feature.
 

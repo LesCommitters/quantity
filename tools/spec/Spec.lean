@@ -1145,7 +1145,7 @@ def main (args : List String) : IO UInt32 := do
     | .error e => throw (IO.userError s!"argument codec: {e}")
   let scales ← scalesOf root
   let env : Env := { vocabulary := v, known, codecs, args, levels, scales }
-  let suite := root / s!"{(str? pin "profile").getD "quantity-ts"}.jsonl.gz"
+  let suite := root / s!"{(str? pin "profile").getD "quantity-lean"}.jsonl.gz"
   -- the vendored suite is the pinned release's
   let sum ← IO.Process.output { cmd := "sh", args := #["-c", "gunzip -c \"$0\" | shasum -a 256", suite.toString] }
   if (sum.stdout.splitOn " ").head? != str? pin "sha256" then
