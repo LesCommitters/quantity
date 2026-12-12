@@ -1,8 +1,10 @@
-# Porting the Effect `Dimension` / `Quantity` features to Lean
+# Porting effect-quantity's features to Lean
 
-Every feature of the TypeScript modules (Effect-TS/effect#11368, branch `feat/dimension-quantity` of sledorze/core:
-`Dimension.ts`, `Quantity.ts`, `QuantityPoint.ts`, `QuantitySI.ts`, `QuantityCompiler.ts`, the Quantity parts of
-`Schema.ts`), and the logarithmic levels designed alongside them, with their state here. Update the **Lean** column in
+Every feature of effect-quantity 0.7.0 (`@lescommitters/effect-quantity`: `Dimension.ts`, `Quantity.ts`,
+`QuantityKind.ts`, `QuantityPoint.ts`, `QuantitySI.ts`, `QuantityCodec.ts`, `QuantityCompiler.ts`,
+`QuantitySchema.ts`), and the logarithmic levels designed alongside them, with their state here. Both libraries run
+the quantity-spec 0.10.0 suite with every operation of the profile quantity-ts; this one agrees on every case
+(`lake exe spec`) but an unbounded duration, which `Std.Time` cannot hold. Update the **Lean** column in
 the commit that ports a feature.
 
 Legend: ✅ ported · 🟡 partial (what is missing is said) · ⬜ to port · ➖ TypeScript-only (the Lean form is said).
@@ -17,7 +19,7 @@ symbol table a `Jargon`). Every theorem rests on Lean's standard axioms only: no
 | 1. Dimensions (`Dimension.ts` → `Kind`) | 21 | 2 | 0 | 5 |
 | 2. Units (`Quantity.Unit` → `QUnit'`) | 15 | 0 | 0 | 2 |
 | 3. Vocabularies (`Vocabulary` → `Vocabulary`, its table a `Jargon`) | 11 | 0 | 0 | 1 |
-| 4. Quantities: model and construction | 8 | 1 | 0 | 1 |
+| 4. Quantities: model and construction | 10 | 0 | 0 | 1 |
 | 5. Arithmetic | 13 | 0 | 0 | 0 |
 | 6. Factors | 4 | 0 | 0 | 0 |
 | 7. Rounding, division, allocation | 14 | 0 | 0 | 1 |
@@ -25,18 +27,18 @@ symbol table a `Jargon`). Every theorem rests on Lean's standard axioms only: no
 | 9. Aggregation | 4 | 0 | 0 | 0 |
 | 10. Conversion and display | 4 | 1 | 0 | 0 |
 | 11. Codecs | 11 | 0 | 0 | 1 |
-| 12. Writing options | 17 | 0 | 0 | 0 |
+| 12. Writing options | 20 | 0 | 0 | 0 |
 | 13. Reading options | 22 | 0 | 0 | 1 |
 | 14. Entry points and errors | 5 | 1 | 0 | 1 |
 | 15. Compiler (TypeScript-only) | 0 | 0 | 0 | 3 |
-| 16. Schema integration (Effect-only) | 0 | 0 | 0 | 4 |
+| 16. Schema integration (Effect-only) | 1 | 0 | 0 | 4 |
 | 17. Guarantees | 6 | 1 | 0 | 0 |
 | 18. Laws (property tests in TypeScript → theorems) | 15 | 3 | 0 | 1 |
 | 19. Performance | 5 | 4 | 0 | 1 |
 | 20. Points on scales (`QuantityPoint.ts` → `Point`) | 10 | 0 | 0 | 0 |
 | 21. The SI (`QuantitySI.ts` → `SI`) | 3 | 0 | 0 | 0 |
 | 22. Logarithmic levels (Lean first, from the design sketch) | 9 | 0 | 0 | 1 |
-| **Total** | **205** | **13** | **0** | **23** |
+| **Total** | **211** | **12** | **0** | **23** |
 
 Lean-only features, to keep (and possibly offer back to Effect), are in section 23.
 
@@ -137,8 +139,9 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Guard | `isQuantity` | ➖ | types |
 | Runtime dimension check | `hasDimension` | ✅ | `Some.hasKind` |
 | Refine to a dimension | `refine` | ✅ | `Some.refine`, `decodeAs` |
-| Read from text | `decode`, `decodeUnsafe` | ✅ | `decode : Codec → String → Except String (Σ k, Quantity k)` |
-| Quantity error with message and input | `QuantityError`, `isQuantityError` | 🟡 | messages naming the input (`Invalid Quantity: … in "…"`); a `String`, no structure |
+| Read from text | `decode`, `decodeUnsafe` | ✅ | `decode : Codec → String → Except ReadReason (Σ k, Quantity k)` |
+| Quantity error with message and input | `QuantityError`, `isQuantityError` | ✅ | `ReadReason` (the flag a parse needs, or what the text lacks), `WriteReason`, `Undefined`; `.name` is the specification's text |
+| Kinds of quantity: joined by sums, kept by conversions and roundings, dropped by products (VIM 1.2) | `QuantityKind.ts` | ✅ | `Quantity.kind`, `joinKind`, `withKind`; `Vocabulary.withKinds`, `kindOf?` |
 | Decoded type (dimension unknown until refined) | `Decoded` | ✅ | `Some := Σ k, Quantity k` |
 | Equal values denote equal quantities across units | `Equal` | ✅ | `equiv` (value equality), `BEq`, `beq_iff` |
 
@@ -231,8 +234,8 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Codec options | `CodecOptions`, `EncoderOptions`, `DecoderOptions` | ✅ | `Notation`, `Reading` |
 | Pairing an encoder and a decoder | `codec(encoder, decoder)` | ✅ | `pair`, `Paired.encode`, `Paired.decode` |
 | Marks (decimal, group, grouping) kept in types | `Marks`, `PlainMarks` | ➖ | runtime check (`codec`) |
-| Pairing check: same marks, dimensions written are read | `Pairable` (compile time) | ✅ | `pair` checks, `pair_reads` proves it |
-| Merge with different marks refused | `merge` (compile time) | ✅ | `Codec.merge` (`Except`), `Codec.merge_unit` |
+| Pairing: same marks; written in the symbols the decoder reads as the very unit | `Pairable` (compile time), `pairLexicons` | ✅ | `pair` checks marks (`pair_marks`), `Paired.encode` writes with the decoder's symbols and reading |
+| Merge: a plain notation yields, other marks refused, a `write` stated by one kept | `merge` | ✅ | `Codec.merge`, `mergeNotations` (`Except`), `Codec.merge_unit` |
 | Option checks (separators differ, precision, units) | `CodecCheck` | ✅ | `codec` (messages) |
 | Options compared field by field (order independent) | `sameNotation` | ✅ | `sameNotation`, `DecidableEq Notation` |
 | Predefined notations: `en`, `fr`, `de`, `ch`, `si`, `in` | `notations` | ✅ | `Notation.en`, `fr`, `de`, `ch`, `si`, `india` (`in` is a Lean keyword) |
@@ -253,8 +256,11 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Accounting negatives in parentheses | `negative: "parentheses"` | ✅ |
 | Precision for all dimensions | `precision` | ✅ |
 | Precision per dimension | `precision: { EUR: … }` | ✅ (`precisionBy`) |
-| Minimum decimals (trailing zeros dropped down to it) | `precision.minimum` | ✅ (`dropZeros_value`) |
-| Unit as given | `unit: "as-is"` | ✅ |
+| Minimum decimals (trailing zeros dropped down to it) | `precision.minimum` | ✅ (`Precision.minimum`) |
+| The text depends on the value alone (no "unit as given") | D78 | ✅ (`.base` by default) |
+| Ladder of preferred units per dimension | `unit: { m: ["km", "m", "mm"] }` | ✅ (`.preferred [("m", ["km", "m", "mm"])]`) |
+| Significant digits, negative scales | `significant`, `scale` | ✅ (`Precision.significant`, `scale : Option Int`) |
+| Fractions per dimension | `write: { "*": …, m: "fraction" }` | ✅ (`fractionsBy`) |
 | Base unit of the dimension | `unit: "base"` | ✅ |
 | Compact unit | `unit: "compact"` | ✅ |
 | Preferred symbol per dimension (and alias chosen) | `unit: { EUR: "k€" }` | ✅ |
@@ -296,7 +302,7 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Decode | `decode` | ✅ (`decodeAs` refines) |
 | Decode or throw (tests) | `decodeUnsafe` | ➖ (`#guard` on `toOption`) |
 | Read a unit | `parseUnit` | ✅ (`parseUnitE`) |
-| Error messages naming the input and the problem | `QuantityError` | ✅ (strings) |
+| Refusals naming the problem | `QuantityError` | ✅ (`ReadReason`, `WriteReason`) |
 | A digit-group hint (`digit groups need a codec with grouping`) | reader | 🟡 (`digits not in groups`) |
 | Unit ending in a digit refused before an unspaced amount | writer | ✅ |
 
@@ -315,7 +321,8 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | `Schema.Dimension`, `Schema.DimensionFromString` | Schema | ➖ (a `ToJson`/`FromJson` pair if needed) |
 | `Schema.Quantity` (JSON, no vocabulary) | Schema | ➖ (`ToJson`/`FromJson`) |
 | `Schema.QuantityFromString(codec)` | Schema | ➖ |
-| Arbitraries, representation revivers, codegen entries | Schema | ➖ (`Plausible` generators if used) |
+| Arbitraries: values generated for a range (D75) | Schema | ✅ (`Quantity.generate`, seeded) |
+| Representation revivers, codegen entries | Schema | ➖ |
 
 ## 17. Guarantees
 
@@ -389,7 +396,7 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | --- | --- | --- |
 | Vocabulary: bases, prefixed, named derived, exact non-SI units (no `rad`, `sr`) | `SI.vocabulary` | ✅ `SI.vocabulary` |
 | Temperature scales: Kelvin, Celsius, Fahrenheit | `kelvin`, `celsius`, `fahrenheit` | ✅ |
-| Durations, exactly | `fromDuration`, `toDuration` | ✅ `Std.Time.Duration`; `toDuration_fromDuration`, `toDuration_value` |
+| Durations, exactly, within ±(2^63 − 1) ns | `fromDuration`, `toDuration` | ✅ `Std.Time.Duration`; `toDuration_fromDuration`, `toDuration_value` |
 
 ## 22. Logarithmic levels (Lean first, from the design sketch)
 
@@ -414,5 +421,5 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Restriction and dropping of names, laws (`drop_mul`, `drop_drop`) | `Kind.restrict`, `Kind.drop` | with the tree |
 | Proved invariants (canonical form, merge bound) | `Canon`, `merge_canon`, `merge_bound` | ➖ (property tests there) |
 | The algebra as structures: commutative groups of dimensions, units and factors; morphisms (unit to dimension, unit to factor) forming a category; values multiplying along dimensions; gains acting on levels | `CommGroup`, `GroupHom` (`id`, `comp`, laws), `unitKind`, `unitFactor`, `valueMul`, `Action`, `gainAction`; the category `CommGroups` (a `Category` with its laws, `Functor`), with `gradingHom`, `factorHom` among its morphisms | candidate (as documented laws) |
-| Abuses refused by construction: invalid dimension names; symbols holding a character of numbers or layout (`1h`, `e3`, `€0b`, no-break spaces); hand-built codecs, encoders, decoders or indexes; silent empty vocabularies; pairs whose decoder refuses or rounds the encoder's text; texts forcing huge powers; levels rounded down on the scale itself, within a work budget; temperatures never below absolute zero; trees whose children are never dimensions in use; texts never longer than the codec reads. Eleven rounds of independent attack, the last two finding nothing. Fuzzes in `tools/fuzz` (symbols, units, pairs) | `Kind.base` (name proved valid by `decide`), `Kind.base?`, `numberChar`, `Vocabulary.checked`, `Codec.checked`, `Compiled.units_eq`/`tokens_eq`, `readsAllOf`, `maxUnitExponent`, `vocabularyOrPanic`, `oriented`, `maxPowerBits` | candidate (symbol, pair and level checks) |
+| Abuses refused by construction: invalid dimension names; symbols holding a character of numbers or layout (`1h`, `e3`, `€0b`, no-break spaces); hand-built codecs, encoders, decoders or indexes; silent empty vocabularies; texts a pair's decoder would refuse or round (never written); texts forcing huge powers; levels rounded down on the scale itself, within a work budget; points never below a scale's lowest point, where it has one (the SI temperature scales have none); trees whose children are never dimensions in use; texts never longer than the codec reads. Eleven rounds of independent attack, the last two finding nothing. Fuzzes in `tools/fuzz` (symbols, units, pairs) | `Kind.base` (name proved valid by `decide`), `Kind.base?`, `numberChar`, `Vocabulary.checked`, `Codec.checked`, `Compiled.units_eq`, the read-back check of `writeText`, `maxUnitExponent`, `vocabularyOrPanic`, `oriented`, `maxPowerBits` | candidate (symbol, pair and level checks) |
 | Integer logarithm by bit-length guess, verified, proved equal to the division loop (`@[csimp]`) | `ilogNatFast`, `ilogNat_fast` | ➖ (TypeScript uses floating logarithms with exact checks) |

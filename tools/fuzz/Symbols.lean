@@ -57,14 +57,14 @@ def main (args : List String) : IO Unit := do
             let (e, r1) := r.next; r := r1
             let (sg, r1) := r.next; r := r1
             let mant : Int := (if sg % 2 == 0 then 1 else -1) * ((m % 10000000 : Nat) : Int)
-            let x : Quantity u.kind := Quantity.make (Decimal.make mant (-((e % 5 : Nat) : Int))) ⟨u, rfl⟩
+            let x : Quantity u.dimension := Quantity.make (Decimal.make mant (-((e % 5 : Nat) : Int))) ⟨u, rfl⟩
             checks := checks + 1
             match encode c x with
             | .error _ => pure ()
             | .ok t =>
-              let back : Option (Kind × Rat) := (decode c t).toOption.map fun (q : (Σ k, Quantity k)) => (q.1, q.2.value)
-              if back != some (u.kind, x.value) then
+              let back : Option (Dimension × Rat) := (decode c t).toOption.map fun (q : (Σ k, Quantity k)) => (q.1, q.2.value)
+              if back != some (u.dimension, x.value) then
                 fails := fails + 1
                 if fails ≤ 12 then
-                  IO.println s!"FAIL sym={repr sym} dec={dec} grp={repr grp} sp={repr sp} pos={repr pos} fr={fr} text={repr t} value={x.value} back={back.map (fun (p : Kind × Rat) => p.2)}"
+                  IO.println s!"FAIL sym={repr sym} dec={dec} grp={repr grp} sp={repr sp} pos={repr pos} fr={fr} text={repr t} value={x.value} back={back.map (fun (p : Dimension × Rat) => p.2)}"
   IO.println s!"vocabs={vocabs} checks={checks} fails={fails}"

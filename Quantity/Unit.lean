@@ -5,11 +5,11 @@ public import Quantity.Decimal
 
 @[expose] public section
 /-!
-# Units: a kind and an exact positive factor, read from formal or jargon text
+# Units: a dimension and an exact positive factor, read from formal or jargon text
 
-A unit is a kind and an exact positive factor of the kind's base unit: a power of ten (`k€` is `€` at 10³, `%` the
-dimensionless kind at 10⁻², `bp` at 10⁻⁴), a decimal (`ft` is `0.3048 m`), or any rational (the degree Fahrenheit is
-`5/9 K`). Units multiply as their kinds do, factors multiplying. Factors are rationals, so equal factors are equal
+A unit is a dimension and an exact positive factor of the dimension's base unit: a power of ten (`k€` is `€` at 10³, `%` the
+dimensionless dimension at 10⁻², `bp` at 10⁻⁴), a decimal (`ft` is `0.3048 m`), or any rational (the degree Fahrenheit is
+`5/9 K`). Units multiply as their dimensions do, factors multiplying. Factors are rationals, so equal factors are equal
 fields: two units are equal exactly when they are the same unit. Jargon is a declared table (no implicit SI prefixes): a token the table
 names reads as its entry, any other as a base name. The text is `·`, `*` or `/` between factors, each `t`, `t^n` or
 `t²`/`t³` (superscripts).
@@ -17,37 +17,37 @@ names reads as its entry, any other as a base name. The text is `·`, `*` or `/`
 
 namespace Quantity
 
-/-- A unit: a kind and an exact positive factor (an amount `v` in it is `v × factor` of the kind's base unit). -/
+/-- A unit: a dimension and an exact positive factor (an amount `v` in it is `v × factor` of the dimension's base unit). -/
 structure QUnit' where
-  kind : Kind
+  dimension : Dimension
   factor : Rat
   pos : 0 < factor
 
-@[ext] theorem QUnit'.ext {a b : QUnit'} (hk : a.kind = b.kind) (hf : a.factor = b.factor) : a = b := by
+@[ext] theorem QUnit'.ext {a b : QUnit'} (hk : a.dimension = b.dimension) (hf : a.factor = b.factor) : a = b := by
   cases a; cases b; simp at hk hf; subst hk hf; rfl
 
 instance : DecidableEq QUnit' := fun a b =>
-  if h : a.kind = b.kind ∧ a.factor = b.factor then isTrue (QUnit'.ext h.1 h.2)
+  if h : a.dimension = b.dimension ∧ a.factor = b.factor then isTrue (QUnit'.ext h.1 h.2)
   else isFalse fun e => h ⟨e ▸ rfl, e ▸ rfl⟩
 
-instance : Hashable QUnit' := ⟨fun u => mixHash (hash u.kind) (mixHash (hash u.factor.num) (hash u.factor.den))⟩
+instance : Hashable QUnit' := ⟨fun u => mixHash (hash u.dimension) (mixHash (hash u.factor.num) (hash u.factor.den))⟩
 
-/-- The power of ten `10^s` of a kind's base unit (`k€` is `decimal EUR 3`). -/
-def QUnit'.decimal (k : Kind) (s : Int) : QUnit' := ⟨k, (10 : Rat) ^ s, Rat.zpow_pos (by decide)⟩
-/-- A kind's base unit (factor `1`). -/
-def QUnit'.base (k : Kind) : QUnit' := ⟨k, 1, by decide⟩
-def QUnit'.mul (a b : QUnit') : QUnit' := ⟨a.kind.mul b.kind, a.factor * b.factor, Rat.mul_pos a.pos b.pos⟩
-def QUnit'.inv (a : QUnit') : QUnit' := ⟨a.kind.inv, a.factor⁻¹, Rat.inv_pos.2 a.pos⟩
+/-- The power of ten `10^s` of a dimension's base unit (`k€` is `decimal EUR 3`). -/
+def QUnit'.decimal (k : Dimension) (s : Int) : QUnit' := ⟨k, (10 : Rat) ^ s, Rat.zpow_pos (by decide)⟩
+/-- A dimension's base unit (factor `1`). -/
+def QUnit'.base (k : Dimension) : QUnit' := ⟨k, 1, by decide⟩
+def QUnit'.mul (a b : QUnit') : QUnit' := ⟨a.dimension.mul b.dimension, a.factor * b.factor, Rat.mul_pos a.pos b.pos⟩
+def QUnit'.inv (a : QUnit') : QUnit' := ⟨a.dimension.inv, a.factor⁻¹, Rat.inv_pos.2 a.pos⟩
 def QUnit'.div (a b : QUnit') : QUnit' := a.mul b.inv
-def QUnit'.one : QUnit' := QUnit'.base Kind.one
+def QUnit'.one : QUnit' := QUnit'.base Dimension.one
 instance : Mul QUnit' := ⟨QUnit'.mul⟩
 instance : Div QUnit' := ⟨QUnit'.div⟩
 
-/-- A unit raised to an integer power: its kind's exponents and its factor raised. -/
-def QUnit'.pow (u : QUnit') (n : Int) : QUnit' := ⟨u.kind.zpow n, u.factor ^ n, Rat.zpow_pos u.pos⟩
+/-- A unit raised to an integer power: its dimension's exponents and its factor raised. -/
+def QUnit'.pow (u : QUnit') (n : Int) : QUnit' := ⟨u.dimension.zpow n, u.factor ^ n, Rat.zpow_pos u.pos⟩
 
-/-- **A unit of a kind**: the kind in its type (`QUnit k`), so mismatched kinds do not compile. -/
-abbrev QUnit (k : Kind) := {u : QUnit' // u.kind = k}
+/-- **A unit of a dimension**: the dimension in its type (`QUnit k`), so mismatched dimensions do not compile. -/
+abbrev QUnit (k : Dimension) := {u : QUnit' // u.dimension = k}
 
 /-- **The jargon table**: each token's unit (declared by a program or a library: `k€`, `%`, `bp`). -/
 abbrev Jargon := List (String × QUnit')
@@ -65,7 +65,7 @@ def readToken (j : Jargon) (bases : List String) (t : String) : Option QUnit' :=
   let other := if t.contains 'µ' then t.replace "µ" "μ" else t.replace "μ" "µ"
   match j.lookup t |>.or (if other == t then none else j.lookup other) with
   | some u => some u
-  | none => if h : validName t = true then (if bases.contains t then some (QUnit'.base (Kind.base t h)) else none) else none
+  | none => if h : validName t = true then (if bases.contains t then some (QUnit'.base (Dimension.base t h)) else none) else none
 
 /-- A trailing run of superscripts as an exponent (`m²`, `m⁻¹`, `m¹⁰`), and the token before it. -/
 def splitSuper (f : String) : String × Option Int :=
@@ -105,18 +105,21 @@ def readFactor (j : Jargon) (bases : List String) (f : String) : Option QUnit' :
     if n.natAbs > maxUnitExponent then none else u.boundedPow n
   | _ => none
 
-/-- **Reading a unit**: factors joined by `·` or `*`, then at most one `/` followed by one factor (ISO 80000-1: `a/b·c`
-and `a/b/c` are ambiguous, refused; write `a·b^-1·c^-1`); `1` only as the whole numerator. The table must be valid
-and every name declared (`bases`). -/
+/-- **Reading a unit**: factors joined by `·` or `*`, then at most one `/` followed by one factor, or by factors in
+parentheses (`a/(b·c)`, NIST SP 811 6.1.6); `a/b·c` and `a/b/c` are ambiguous, refused (ISO 80000-1); `1` only as the
+whole numerator. The table must be valid and every name declared (`bases`). -/
 def QUnit'.parseIn (j : Jargon) (bases : List String) (t : String) : Option QUnit' :=
   let prod (s : String) : Option QUnit' :=
     ((s.replace "*" "·").splitOn "·").foldlM (fun acc f => (readFactor j bases f).bind acc.boundedMul) QUnit'.one
   match t.splitOn "/" with
   | [num] => prod num
-  | [num, den] =>
-    if (den.replace "*" "·").contains '·' then none else do
+  | [num, den] => do
     let n ← if num == "1" then some QUnit'.one else prod num
-    let d ← readFactor j bases den
+    let d ← if den.startsWith "(" && den.endsWith ")" && den.length > 2 then
+        let inner := ((den.drop 1).dropEnd 1).toString
+        if inner.contains '(' || inner.contains ')' then none else prod inner
+      else if (den.replace "*" "·").contains '·' then none
+      else readFactor j bases den
     n.boundedMul d.inv
   | _ => none
 
@@ -134,14 +137,14 @@ def powerOfTen? (r : Rat) : Option Int :=
   if r.den = 1 ∧ 0 < r.num then (ofNat r.num.toNat (r.num.toNat + 1)).map Int.ofNat
   else if r.num = 1 then (ofNat r.den (r.den + 1)).map fun e => -(e : Int) else none
 
-/-- A unit as text: its kind and its factor (`EUR×10^3`, `m×0.3048`, `K×5/9`). -/
+/-- A unit as text: its dimension and its factor (`EUR×10^3`, `m×0.3048`, `K×5/9`). -/
 def QUnit'.print (u : QUnit') : String :=
   match powerOfTen? u.factor with
-  | some 0 => u.kind.print
-  | some s => s!"{u.kind.print}×10^{s}"
+  | some 0 => u.dimension.print
+  | some s => s!"{u.dimension.print}×10^{s}"
   | none =>
-    if h : IsDecimal u.factor then s!"{u.kind.print}×{Decimal.toText ⟨u.factor, h⟩}"
-    else s!"{u.kind.print}×{u.factor.num}/{u.factor.den}"
+    if h : IsDecimal u.factor then s!"{u.dimension.print}×{Decimal.toText ⟨u.factor, h⟩}"
+    else s!"{u.dimension.print}×{u.factor.num}/{u.factor.den}"
 
 instance : ToString QUnit' := ⟨QUnit'.print⟩
 instance : Repr QUnit' := ⟨fun u _ => .text (toString u)⟩

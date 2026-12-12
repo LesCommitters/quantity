@@ -28,13 +28,16 @@ inductive Undefined where
   | outOfDomain
   /-- A result outside what a value holds. -/
   | outOfRange
+  /-- A rounding asked to change nothing (`unnecessary`) that would change the value. -/
+  | inexact
   deriving DecidableEq, Repr, Inhabited
 
 instance : ToString Undefined := ⟨fun
   | .divisionByZero => "division-by-zero"
   | .nonTerminating => "non-terminating"
   | .outOfDomain => "out-of-domain"
-  | .outOfRange => "out-of-range"⟩
+  | .outOfRange => "out-of-range"
+  | .inexact => "inexact"⟩
 
 /-- **A value, or the reason it has none.** -/
 abbrev Outcome (α : Type) := Except Undefined α
@@ -247,8 +250,14 @@ instance : Hashable Decimal := ⟨fun d => mixHash (hash d.val.num) (hash d.val.
 def ofInt (n : Int) : Decimal := ⟨n, IsDecimal.int n⟩
 instance : OfNat Decimal n := ⟨ofInt n⟩
 instance : IntCast Decimal := ⟨ofInt⟩
-/-- `m × 10^e`: the decimal of digits and a power of ten. -/
-def make (m : Int) (e : Int) : Decimal := ⟨m * (10 : Rat) ^ e, (IsDecimal.int m).mul (IsDecimal.ten_zpow e)⟩
+/-- `m × 10^e`: the decimal of digits and a power of ten. Zero is zero at every exponent: no power of ten is
+computed for it. -/
+def make (m : Int) (e : Int) : Decimal :=
+  if m = 0 then ofInt 0 else ⟨m * (10 : Rat) ^ e, (IsDecimal.int m).mul (IsDecimal.ten_zpow e)⟩
+
+/-- `make`'s value, whatever the guard: `m × 10^e`. -/
+theorem val_make (m e : Int) : (make m e).val = m * (10 : Rat) ^ e := by
+  unfold make; split <;> simp_all [ofInt]
 /-- A rational as a decimal: `nonTerminating` when it has no finite decimal form. -/
 def ofRat (r : Rat) : Outcome Decimal := if h : IsDecimal r then .ok ⟨r, h⟩ else .error .nonTerminating
 
@@ -343,13 +352,15 @@ end Decimal
 inductive RoundingMode where
   | ceil | floor | toZero | fromZero
   | halfCeil | halfFloor | halfToZero | halfFromZero | halfEven | halfOdd
+  /-- No rounding: an operation asked to round so refuses (`inexact`) when the value is not already whole. -/
+  | unnecessary
   deriving DecidableEq, Repr, Inhabited
 
 namespace RoundingMode
 
 /-- The `half` modes: to the nearest integer. -/
 def nearest : RoundingMode → Bool
-  | ceil | floor | toZero | fromZero => false
+  | ceil | floor | toZero | fromZero | unnecessary => false
   | _ => true
 
 end RoundingMode
@@ -358,7 +369,7 @@ end RoundingMode
 def roundRat (x : Rat) : RoundingMode → Int
   | .floor => x.floor
   | .ceil => x.ceil
-  | .toZero => if 0 ≤ x then x.floor else x.ceil
+  | .toZero | .unnecessary => if 0 ≤ x then x.floor else x.ceil
   | .fromZero => if 0 ≤ x then x.ceil else x.floor
   | m =>
     let f := x.floor
@@ -396,6 +407,11 @@ theorem roundRat_nearest (x : Rat) (m : RoundingMode) (hm : m.nearest = true) :
   have ⟨f1, f2⟩ := floor_bounds x
   cases m <;> simp [RoundingMode.nearest] at hm <;> simp only [roundRat] <;> (repeat' split) <;> push_cast <;>
     constructor <;> grind
+
+/-- **A rational rounded by a mode, checked**: `inexact` when the mode is `unnecessary` and the rational is not an
+integer, the rounding otherwise. -/
+def roundChecked (x : Rat) (m : RoundingMode) : Outcome Int :=
+  if m = .unnecessary ∧ x.den ≠ 1 then .error .inexact else .ok (roundRat x m)
 
 /-- **Integers are left alone** by every mode. -/
 theorem roundRat_int (n : Int) (m : RoundingMode) : roundRat (n : Rat) m = n := by

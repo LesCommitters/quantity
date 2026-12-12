@@ -1,4 +1,4 @@
-import Quantity.Kind
+import Quantity.Dimension
 import Quantity.Tree
 import Quantity.TreeTests
 import Quantity.Text
@@ -20,3 +20,6 @@ import Quantity.LevelTests
 import Quantity.Codec
 import Quantity.Laws
 import Quantity.CodecTests
+import Quantity.Generate
+import Quantity.GenerateTests
+import Quantity.DurationTests

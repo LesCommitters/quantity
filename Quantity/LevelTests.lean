@@ -4,7 +4,7 @@ import Quantity.Level
 namespace Quantity.LevelTests
 open Quantity
 
-def kindOf (t : String) : Kind := (Kind.parse t).getD Kind.one
+def kindOf (t : String) : Dimension := (Dimension.parse t).getD Dimension.one
 def power := kindOf "kg·m^2·s^-3"
 def pressure := kindOf "kg·m^-1·s^-2"
 def frequency := kindOf "s^-1"
@@ -97,5 +97,36 @@ def on (o : Option (LogScale k)) (f : LogScale k → α) : Option α := o.map f
 #guard (on dBm (·.sumPowers [q 3 0 mW] 1000000000000) |>.map (· matches .error .outOfRange)) == some true
 #guard ((LogScale.make? (q 1 0 mW) 10 10 1000000000000 false "dB").map (·.sumPowers [q 3 0 mW] 0)
   |>.map (· matches .error .outOfRange)) == some true
+
+-- levels on their scale: re-referenced exactly, a gain between levels of one kind, a level moved by a gain
+def dBW : Option (LogScale power) := LogScale.make? (q 1 0 W) 10 10 1 false "dBW"
+def lv (o : Option (LogScale k)) (m : Int) (e : Int := 0) : Option (ScaledLevel k) :=
+  o.map fun s => ⟨s, .finite (Decimal.make m e)⟩
+def steps' : Option (Outcome (ScaledLevel k)) → String
+  | some (.ok ⟨_, .finite d⟩) => toString d
+  | some (.ok ⟨_, .nothing⟩) => "nothing"
+  | some (.error u) => toString u
+  | none => "no scale"
+-- 30 dBm is 0 dBW; 33 dBm is 3 dBW, exactly (no detour through an irrational power)
+#guard steps' (do let l ← lv dBm 30; let s ← dBW; pure (l.rebase s)) == "0"
+#guard steps' (do let l ← lv dBm 33; let s ← dBW; pure (l.rebase s)) == "3"
+-- the gain from 0 dBW to 30 dBm is 0 dB; from 30 dBm to 27 dBm, -3 dB
+#guard (do let a ← lv dBW 0; let b ← lv dBm 30; pure ((a.gainTo b).toOption.map (·.val))) == some (some 0)
+#guard (do let a ← lv dBm 30; let b ← lv dBm 27; pure ((a.gainTo b).toOption.map (·.val))) == some (some (-3))
+-- a level moved by a gain: 30 dBm + 3 dB is 33 dBm
+#guard steps' (do let l ← lv dBm 30; pure (Except.ok (l.add (Decimal.make 3 0)) : Outcome (ScaledLevel power))) == "33"
+-- the quantity at a level on its scale: 30 dBm is 1 W
+#guard (do let l ← lv dBm 30; pure ((l.toQuantity).toOption.map (·.value))) == some (some 1)
+-- scales counting other steps re-reference through the quantity: 10 dBm in octaves of 1 mW is exact, 3 dBm is not
+def octMw : Option (LogScale power) := LogScale.make? (q 1 0 mW) 2 1 1 false "oct"
+#guard steps' (do let l ← lv dBm 10; let s ← octMw; pure (l.rebase s)) == "non-terminating"
+
+-- nepers, rounded and certified: ln 10 is bracketed by rationals until both ends round alike
+#guard (ln10Within 20).1 < 2302585093 / 1000000000 && 2302585092 / 1000000000 < (ln10Within 20).2
+-- 1 Np is 20 lg e dB, 8.68589 to 5 decimals; 1 B is ln 10 / 2 Np, 1.151293 to 6
+#guard ((roundLn10 20 true 5 .halfEven).toOption.map (·.val)) == some (868589 / 100000)
+#guard ((roundLn10 (1 / 2) false 6 .halfEven).toOption.map (·.val)) == some (1151293 / 1000000)
+-- zero is exact on any scale
+#guard ((roundLn10 0 false 3 .halfEven).toOption.map (·.val)) == some 0
 
 end Quantity.LevelTests

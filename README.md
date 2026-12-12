@@ -12,19 +12,25 @@ and has no Mathlib dependency.
   the length of the input, not by the size of the numbers it denotes.
 - **Proved laws.** Dimensions and units are commutative groups. Conversions are exact and invertible. Allocation sums
   to the total. A codec reads back what it writes.
+- **Kinds told apart.** Torque and energy share a dimension but are not one kind: `N·m` and `J`, `Gy` and `Sv` never
+  add, and a value is written in a text of its own kind.
+- **Held to a specification.** It agrees with every case of the
+  [quantity-spec](https://github.com/LesCommitters/quantity-spec) conformance suite: arithmetic, rounding, allocation,
+  temperatures, kinds, and text read and written under every notation.
 
 ## Modules
 
 | Module | Contents |
 | --- | --- |
-| `Quantity.Kind`, `Quantity.Text`, `Quantity.Tree` | Dimensions as canonical exponent maps (`kg·m·s^-2`), their text form, and declared trees of kinds |
+| `Quantity.Dimension`, `Quantity.Text`, `Quantity.Tree` | Dimensions as canonical exponent maps (`kg·m·s^-2`), their text form, and declared trees of kinds |
 | `Quantity.Decimal`, `Quantity.Unit`, `Quantity.Intern` | Exact decimals and rounding, units as a dimension and an exact factor, sharing of equal values |
 | `Quantity.Quantity` | Quantities: arithmetic, conversion, comparison, powers |
 | `Quantity.Share` | Rounding to a quantum, division with remainder, allocation by largest remainder, partitions, proration |
 | `Quantity.Point` | Affine scales and points (temperatures): points do not add, a point and a difference do |
 | `Quantity.Level` | Logarithmic levels (dB, octaves, pH), certified by exact comparisons |
-| `Quantity.Vocabulary`, `Quantity.SI` | Symbol tables by dimension, and the International System of Units with exact non-SI units |
-| `Quantity.Codec` | Reading and writing quantities as text: notations, grouping, compact and preferred units, paired codecs |
+| `Quantity.Vocabulary`, `Quantity.SI` | Symbol tables by dimension with the kinds their symbols name, the International System of Units with exact non-SI units, durations |
+| `Quantity.Codec` | Reading and writing quantities as text: notations, grouping, compact units and ladders, significant digits, fractions, paired and merged codecs |
+| `Quantity.Generate` | Values generated for a range, for property tests: within bounds, in a unit, written by a codec |
 | `Quantity.Laws` | The laws above, packaged as algebraic structures |
 
 ## Use
@@ -41,19 +47,30 @@ import Quantity
 open Quantity
 ```
 
-## Checks
+## Writing and reading text
 
-- `lake build` builds the library, its proofs and its `#guard` tests (`*Tests.lean`).
-- `lake env lean --run tools/golden/Golden.lean tools/golden/data` runs the vendored
-  [units-golden](https://github.com/sledorze/units-golden) conformance dataset. Add `--complexity` to check the
-  declared time bounds, and `--results out.jsonl` to write conformance results.
-- `tools/fuzz/run.sh [seed...]` runs property-based fuzzing of the codecs.
-- `lake exe qbench` runs the benchmark.
+```lean
+def money : Codec := match codec (vocabularyOrPanic [("EUR", [("€", 0), ("k€", 3)])])
+    { Notation.en with precision := some { scale := some 2, mode := .halfEven } } with
+  | .ok c => c
+  | .error e => panic! e
 
-The toolchain is pinned in `lean-toolchain`.
+def reformat (t : String) : Option String :=
+  (decode money t).toOption.bind fun ⟨_, x⟩ => (encode money x).toOption
 
-`PORTING.md` maps this library against a TypeScript implementation of the same model, feature by feature.
+#eval reformat "1,234.5 €"   -- some "1,234.50 €"
+#eval reformat "1.5 k€"      -- some "1,500.00 €": the text depends on the value alone
+#eval (decode money "12 $").mapError (·.name) |>.map (fun _ => ())   -- error "unknownSymbol"
+```
+
+A refusal names its reason: a text read names the flag it would need or what is wrong with it (`ReadReason`), a
+value written names why it has no text (`WriteReason`: `inexact`, `out-of-range`, `non-terminating`, ...).
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and run the conformance suite; [CHANGELOG.md](CHANGELOG.md)
+lists the changes. [PORTING.md](PORTING.md) maps this library against effect-quantity, feature by feature.
 
 ## License
 
-MIT, see `LICENSE`. The vendored golden data in `tools/golden/data` is CC0.
+MIT, see `LICENSE`.

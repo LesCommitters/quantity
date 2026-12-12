@@ -4,16 +4,16 @@ import Quantity.Unit
 namespace Quantity
 
 /-- A table a program might declare: euros and their thousands, percent, basis points. -/
-def finance : Jargon := [("€", (QUnit'.decimal (Kind.base "EUR") 0)), ("k€", (QUnit'.decimal (Kind.base "EUR") 3)), ("%", (QUnit'.decimal (Kind.one) (-2))), ("bp", (QUnit'.decimal (Kind.one) (-4)))]
+def finance : Jargon := [("€", (QUnit'.decimal (Dimension.base "EUR") 0)), ("k€", (QUnit'.decimal (Dimension.base "EUR") 3)), ("%", (QUnit'.decimal (Dimension.one) (-2))), ("bp", (QUnit'.decimal (Dimension.one) (-4)))]
 
 -- `k€` is `€` at 10³; `%` and `bp` are dimensionless rates
-#guard QUnit'.parse finance ["m", "l"] "k€" == some (QUnit'.decimal (Kind.base "EUR") 3)
-#guard QUnit'.parse finance ["m", "l"] "%" == some (QUnit'.decimal (Kind.one) (-2))
--- a rate keeps the amount's kind: `€·bp` is euros at 10⁻⁴
-#guard QUnit'.parse finance ["m", "l"] "€·bp" == some (QUnit'.decimal (Kind.base "EUR") (-4))
--- `m²`, `m^2` and `m·m` are one unit; `l·5/m²`'s kind is `l·m^-2`
+#guard QUnit'.parse finance ["m", "l"] "k€" == some (QUnit'.decimal (Dimension.base "EUR") 3)
+#guard QUnit'.parse finance ["m", "l"] "%" == some (QUnit'.decimal (Dimension.one) (-2))
+-- a rate keeps the amount's dimension: `€·bp` is euros at 10⁻⁴
+#guard QUnit'.parse finance ["m", "l"] "€·bp" == some (QUnit'.decimal (Dimension.base "EUR") (-4))
+-- `m²`, `m^2` and `m·m` are one unit; `l·5/m²`'s dimension is `l·m^-2`
 #guard QUnit'.parse [] ["m", "l"] "m²" == QUnit'.parse [] ["m", "l"] "m^2" && QUnit'.parse [] ["m", "l"] "m^2" == QUnit'.parse [] ["m", "l"] "m·m"
-#guard (QUnit'.parse [] ["m", "l"] "l/m²").map (·.kind.print) == some "l·m^-2"
+#guard (QUnit'.parse [] ["m", "l"] "l/m²").map (·.dimension.print) == some "l·m^-2"
 -- `€/m²` times `m²` is `€` (cancellation through the table)
 #guard ((QUnit'.parse finance ["m", "l"] "€/m²").bind fun a => (QUnit'.parse finance ["m", "l"] "m²").map a.mul) == QUnit'.parse finance ["m", "l"] "€"
 
@@ -25,9 +25,18 @@ def finance : Jargon := [("€", (QUnit'.decimal (Kind.base "EUR") 0)), ("k€",
 #guard QUnit'.parse [] ["m"] "m⁻¹" == QUnit'.parse [] ["m"] "m^-1" && QUnit'.parse [] ["m"] "m¹⁰" == QUnit'.parse [] ["m"] "m^10"
 #guard QUnit'.parse [] ["m"] "m^1_0" == none && QUnit'.parse [] ["m"] "m^+2" == none
 -- an invalid table is refused (a token twice, a token with a superscript)
-#guard QUnit'.parse [("€", (QUnit'.decimal (Kind.base "EUR") 0)), ("€", (QUnit'.decimal (Kind.base "EUR") 3))] [] "€" == none
-#guard QUnit'.parse [("m³", (QUnit'.decimal (Kind.base "l") 3))] [] "l" == none
+#guard QUnit'.parse [("€", (QUnit'.decimal (Dimension.base "EUR") 0)), ("€", (QUnit'.decimal (Dimension.base "EUR") 3))] [] "€" == none
+#guard QUnit'.parse [("m³", (QUnit'.decimal (Dimension.base "l") 3))] [] "l" == none
 -- the normal form's names: `a·b`, `1`, `` and ` a` are no names
-#guard Kind.parse "a·b" == some ((Kind.base "a").mul (Kind.base "b")) && Kind.parse " a" == none && Kind.parse "^2" == none
+#guard Dimension.parse "a·b" == some ((Dimension.base "a").mul (Dimension.base "b")) && Dimension.parse " a" == none && Dimension.parse "^2" == none
+
+-- a denominator of several symbols in parentheses (NIST SP 811 6.1.6: `m·kg/(s^3·A)`); without them, or with the solidus
+-- repeated, it stays ambiguous and refused
+#guard QUnit'.parse [] ["m", "l"] "l/(m·m)" == QUnit'.parse [] ["m", "l"] "l·m^-2"
+#guard (QUnit'.parse [] ["m", "l"] "l/(m·m)").isSome
+#guard QUnit'.parse [] ["m", "l"] "l/m·m" == none
+#guard QUnit'.parse [] ["m", "l"] "l/m/m" == none
+#guard QUnit'.parse [] ["m", "l"] "l/()" == none
+#guard QUnit'.parse [] ["m", "l"] "l/(m" == none
 
 end Quantity
