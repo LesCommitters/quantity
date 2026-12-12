@@ -29,3 +29,4 @@ the library, never in the runner's reading of it.
 Each change that alters the public API is listed in [CHANGELOG.md](CHANGELOG.md), with how to migrate.
 [PORTING.md](PORTING.md) maps the library against effect-quantity: update its Lean column in the commit that ports a
 feature.
+The README's examples compile in `Quantity/ReadmeTests.lean`: change one, change it there.

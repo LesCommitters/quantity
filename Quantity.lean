@@ -23,3 +23,4 @@ import Quantity.CodecTests
 import Quantity.Generate
 import Quantity.GenerateTests
 import Quantity.DurationTests
+import Quantity.ReadmeTests
