@@ -40,10 +40,10 @@ def holds (r : Within) (v : Rat) : Bool :=
   (match r.maximum with | some b => if r.exclusiveMaximum then v < b else v ≤ b | none => true)
 
 /-- Whether a codec writes a quantity: its text reads back, and is written as itself. -/
-def writtenBy (c : Codec) (x : Quantity k) : Bool :=
+def writtenBy (c : Codec) (x : Quantity k κ) : Bool :=
   match encode c x with
   | .ok t => match decode c t with
-    | .ok ⟨_, y⟩ => (encode c y).toOption == some t
+    | .ok ⟨_, _, y⟩ => (encode c y).toOption == some t
     | .error _ => false
   | .error _ => false
 

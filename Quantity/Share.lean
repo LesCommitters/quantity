@@ -25,7 +25,7 @@ namespace Quantity
 
 namespace Quantity
 
-variable {k a b : Dimension}
+variable {k a b : Dimension} {κ κ₁ κ₂ : Option String}
 
 /-! ## A unit for a list of quantities of a dimension -/
 
@@ -43,11 +43,11 @@ theorem ite_prop {P : Rat → Prop} {c : Prop} [Decidable c] {a b : Rat} (ha : P
     P (if c then a else b) := if hc : c then by rw [if_pos hc]; exact ha else by rw [if_neg hc]; exact hb
 
 /-- A unit every listed quantity has a decimal amount in: the first's unit, widened by `common` as needed. -/
-def commonAllUnit (u : QUnit k) : List (Quantity k) → QUnit k
+def commonAllUnit (u : QUnit k) : List (Quantity k κ) → QUnit k
   | [] => u
   | q :: qs => commonAllUnit (common u q.qunit).1 qs
 
-theorem commonAllUnit_spec : ∀ (u : QUnit k) (qs : List (Quantity k)),
+theorem commonAllUnit_spec : ∀ (u : QUnit k) (qs : List (Quantity k κ)),
     IsDecimal (u.1.factor / (commonAllUnit u qs).1.factor) ∧
     ∀ q ∈ qs, IsDecimal (q.unit.factor / (commonAllUnit u qs).1.factor)
   | u, [] => ⟨isDecimal_div_self u, fun _ h => nomatch h⟩
@@ -61,11 +61,11 @@ theorem commonAllUnit_spec : ∀ (u : QUnit k) (qs : List (Quantity k)),
     · exact r.2 p h
 
 /-- The unit of `commonAllUnit`, with its property. -/
-def commonAll (u : QUnit k) (qs : List (Quantity k)) :
+def commonAll (u : QUnit k) (qs : List (Quantity k κ)) :
     {c : QUnit k // IsDecimal (u.1.factor / c.1.factor) ∧ ∀ q ∈ qs, IsDecimal (q.unit.factor / c.1.factor)} :=
   ⟨commonAllUnit u qs, commonAllUnit_spec u qs⟩
 
-theorem value_in {q : Quantity k} {c : QUnit k} (h : IsDecimal (q.unit.factor / c.1.factor)) :
+theorem value_in {q : Quantity k κ} {c : QUnit k} (h : IsDecimal (q.unit.factor / c.1.factor)) :
     IsDecimal (q.value / c.1.factor) := isDecimal_in q c h
 
 theorem int_mul_in {v f : Rat} (n : Int) (h : IsDecimal (v / f)) : IsDecimal ((n * v) / f) := by
@@ -76,50 +76,49 @@ theorem int_mul_in {v f : Rat} (n : Int) (h : IsDecimal (v / f)) : IsDecimal ((n
 
 /-- **Rounds to a whole number of quanta** by a mode, in the common unit: `outOfDomain` unless the quantum is
 positive. -/
-def round (x quantum : Quantity k) (mode : RoundingMode) : Outcome (Quantity k) :=
+def round (x quantum : Quantity k κ) (mode : RoundingMode) : Outcome (Quantity k κ) :=
   if quantum.value ≤ 0 then .error .outOfDomain else
   if mode = .unnecessary ∧ (x.value / quantum.value).den ≠ 1 then .error .inexact else
   let c := common x.qunit quantum.qunit
   .ok ((ofValue c.1 (roundRat (x.value / quantum.value) mode * quantum.value)
-    (int_mul_in _ (common_in x quantum).2)).withKind (joinKind x.kind quantum.kind))
+    (int_mul_in _ (common_in x quantum).2)))
 
 /-- **An exact value rounded to a whole number of quanta** by a mode, in the quantum's unit: `outOfDomain` unless the
 quantum is positive, `inexact` for a rounding `unnecessary` that would change it. -/
-def roundValue (v : Rat) (quantum : Quantity k) (mode : RoundingMode) : Outcome (Quantity k) :=
+def roundValue (v : Rat) (quantum : Quantity k κ) (mode : RoundingMode) : Outcome (Quantity k κ) :=
   if quantum.value ≤ 0 then .error .outOfDomain else
   if mode = .unnecessary ∧ (v / quantum.value).den ≠ 1 then .error .inexact else
-  .ok ⟨quantum.unit, quantum.amount * Decimal.ofInt (roundRat (v / quantum.value) mode), quantum.dimension_eq,
-    quantum.kind⟩
+  .ok ⟨quantum.unit, quantum.amount * Decimal.ofInt (roundRat (v / quantum.value) mode), quantum.dimension_eq⟩
 
 /-- **A conversion rounded to a quantum** (quantity-spec D84): the multiple of the quantum the mode chooses. -/
-def convertRoundedTo (x quantum : Quantity k) (mode : RoundingMode) : Outcome (Quantity k) :=
+def convertRoundedTo (x quantum : Quantity k κ) (mode : RoundingMode) : Outcome (Quantity k κ) :=
   roundValue x.value quantum mode
 
 /-- **A quotient rounded to a quantum** of its dimension: `outOfDomain` unless the quantum is positive, then
 `divisionByZero` for a zero divisor. -/
-def divideRoundedTo (x : Quantity a) (y : Quantity b) (quantum : Quantity (a.div b)) (mode : RoundingMode) :
+def divideRoundedTo (x : Quantity a κ₁) (y : Quantity b κ₂) (quantum : Quantity (a.div b)) (mode : RoundingMode) :
     Outcome (Quantity (a.div b)) :=
   if quantum.value ≤ 0 then .error .outOfDomain else
   if y.value = 0 then .error .divisionByZero else roundValue (x.value / y.value) quantum mode
 
 /-- **A ratio rounded to a quantum**, a positive number: `outOfDomain` unless it is positive, then `divisionByZero`. -/
-def ratioRoundedTo (x y : Quantity k) (quantum : Decimal) (mode : RoundingMode) : Outcome Decimal :=
+def ratioRoundedTo (x y : Quantity k κ) (quantum : Decimal) (mode : RoundingMode) : Outcome Decimal :=
   if quantum.val ≤ 0 then .error .outOfDomain else
   if y.value = 0 then .error .divisionByZero else
   let t := x.value / y.value / quantum.val
   if mode = .unnecessary ∧ t.den ≠ 1 then .error .inexact else .ok (quantum * Decimal.ofInt (roundRat t mode))
 
-def floor (x quantum : Quantity k) : Outcome (Quantity k) := round x quantum .floor
-def ceil (x quantum : Quantity k) : Outcome (Quantity k) := round x quantum .ceil
-def truncate (x quantum : Quantity k) : Outcome (Quantity k) := round x quantum .toZero
+def floor (x quantum : Quantity k κ) : Outcome (Quantity k κ) := round x quantum .floor
+def ceil (x quantum : Quantity k κ) : Outcome (Quantity k κ) := round x quantum .ceil
+def truncate (x quantum : Quantity k κ) : Outcome (Quantity k κ) := round x quantum .toZero
 
-theorem round_outOfDomain {x quantum : Quantity k} {mode} :
+theorem round_outOfDomain {x quantum : Quantity k κ} {mode} :
     round x quantum mode = .error .outOfDomain ↔ quantum.value ≤ 0 := by
   unfold round; split
   · simp_all
   · split <;> simp_all
 
-theorem round_eq {x quantum r : Quantity k} {mode} (h : round x quantum mode = .ok r) :
+theorem round_eq {x quantum r : Quantity k κ} {mode} (h : round x quantum mode = .ok r) :
     0 < quantum.value ∧ r.value = roundRat (x.value / quantum.value) mode * quantum.value := by
   unfold round at h; split at h
   · simp at h
@@ -129,11 +128,11 @@ theorem round_eq {x quantum r : Quantity k} {mode} (h : round x quantum mode = .
       exact ⟨Rat.not_le.1 hq, value_ofValue ..⟩
 
 /-- **A whole number of quanta.** -/
-theorem round_multiple {x quantum r : Quantity k} {mode} (h : round x quantum mode = .ok r) :
+theorem round_multiple {x quantum r : Quantity k κ} {mode} (h : round x quantum mode = .ok r) :
     ∃ n : Int, r.value = n * quantum.value := ⟨_, (round_eq h).2⟩
 
 /-- **Within one quantum** of the value. -/
-theorem round_within {x quantum r : Quantity k} {mode} (h : round x quantum mode = .ok r) :
+theorem round_within {x quantum r : Quantity k κ} {mode} (h : round x quantum mode = .ok r) :
     r.value - quantum.value < x.value ∧ x.value < r.value + quantum.value := by
   obtain ⟨hq, hr⟩ := round_eq h
   have ⟨h1, h2⟩ := roundRat_within (x.value / quantum.value) mode
@@ -145,7 +144,7 @@ theorem round_within {x quantum r : Quantity k} {mode} (h : round x quantum mode
   constructor <;> grind
 
 /-- **Within half a quantum** for the `half` modes. -/
-theorem round_nearest {x quantum r : Quantity k} {mode} (h : round x quantum mode = .ok r)
+theorem round_nearest {x quantum r : Quantity k κ} {mode} (h : round x quantum mode = .ok r)
     (hm : mode.nearest = true) :
     r.value - quantum.value / 2 ≤ x.value ∧ x.value ≤ r.value + quantum.value / 2 := by
   obtain ⟨hq, hr⟩ := round_eq h
@@ -158,7 +157,7 @@ theorem round_nearest {x quantum r : Quantity k} {mode} (h : round x quantum mod
   constructor <;> grind
 
 /-- **A whole number of quanta is left alone** by every mode. -/
-theorem round_exact {x quantum r : Quantity k} {mode} (h : round x quantum mode = .ok r) (n : Int)
+theorem round_exact {x quantum r : Quantity k κ} {mode} (h : round x quantum mode = .ok r) (n : Int)
     (hx : x.value = n * quantum.value) : r.value = x.value := by
   obtain ⟨hq, hr⟩ := round_eq h
   have : x.value / quantum.value = n := by rw [hx]; have := Rat.ne_of_gt hq; grind
@@ -189,20 +188,19 @@ theorem Convention.quotient_within (c : Convention) (t y : Rat) :
   cases c <;> simp only [Convention.quotient] <;> (try split) <;> constructor <;> grind
 
 /-- **Quotient and remainder** by a convention (floored by default), in the common unit: `x = q·y + r`. -/
-def divideAndRemainder (x y : Quantity k) (convention : Convention := .floored) : Outcome (Int × Quantity k) :=
+def divideAndRemainder (x y : Quantity k κ) (convention : Convention := .floored) : Outcome (Int × Quantity k κ) :=
   if y.value = 0 then .error .divisionByZero else
   let c := common x.qunit y.qunit
   let q := convention.quotient (x.value / y.value) y.value
   .ok (q, (ofValue c.1 (x.value - q * y.value) (by
     rw [Rat.sub_eq_add_neg]
-    exact isDecimal_add_in (common_in x y).1 (isDecimal_neg_in (int_mul_in q (common_in x y).2)))).withKind
-      (joinKind x.kind y.kind))
+    exact isDecimal_add_in (common_in x y).1 (isDecimal_neg_in (int_mul_in q (common_in x y).2)))))
 
 /-- The remainder of a division by a convention (floored by default). -/
-def remainder (x y : Quantity k) (convention : Convention := .floored) : Outcome (Quantity k) :=
+def remainder (x y : Quantity k κ) (convention : Convention := .floored) : Outcome (Quantity k κ) :=
   (divideAndRemainder x y convention).map (·.2)
 
-theorem divideAndRemainder_spec {x y r : Quantity k} {q : Int} {cv : Convention}
+theorem divideAndRemainder_spec {x y r : Quantity k κ} {q : Int} {cv : Convention}
     (h : divideAndRemainder x y cv = .ok (q, r)) :
     x.value = q * y.value + r.value ∧ -1 < x.value / y.value - q ∧ x.value / y.value - q < 1 := by
   unfold divideAndRemainder at h; split at h
@@ -210,21 +208,21 @@ theorem divideAndRemainder_spec {x y r : Quantity k} {q : Int} {cv : Convention}
   · simp only [Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨hq, hr⟩ := h; subst hq hr
     have ⟨h1, h2⟩ := cv.quotient_within (x.value / y.value) y.value
-    refine ⟨by rw [value_withKind, value_ofValue]; grind, h1, h2⟩
+    refine ⟨by rw [value_ofValue]; grind, h1, h2⟩
 
 /-! ## Decomposition into decreasing units -/
 
 /-- **Decomposes** into whole numbers of each unit but the last, the rest exactly in the last (`1.75 h` is `1 h 45
 min`): `outOfDomain` unless the units decrease, `nonTerminating` when the rest has no decimal amount in the last. -/
-def decompose (x : Quantity k) : List (QUnit k) → Outcome (List (Quantity k))
+def decompose (x : Quantity k κ) : List (QUnit k) → Outcome (List (Quantity k κ))
   | [] => .error .outOfDomain
   | [u] => (x.convert u).map ([·])
   | u :: v :: us =>
     if v.1.factor < u.1.factor then
       let n := roundRat (x.value / u.1.factor) .toZero
       let c := common x.qunit u
-      let part := make (Decimal.ofInt n) u
-      let rest := ofValue c.1 (x.value - n * u.1.factor) (by
+      let part : Quantity k κ := (make (Decimal.ofInt n) u).adopt
+      let rest : Quantity k κ := ofValue c.1 (x.value - n * u.1.factor) (by
         rw [Rat.sub_eq_add_neg]
         refine isDecimal_add_in (common_in x (make 1 u)).1 (isDecimal_neg_in ?_)
         have := int_mul_in n (common_in x (make 1 u)).2
@@ -235,7 +233,7 @@ def decompose (x : Quantity k) : List (QUnit k) → Outcome (List (Quantity k))
     else .error .outOfDomain
 
 /-- **The parts sum to the whole.** -/
-theorem decompose_sum : ∀ (x : Quantity k) (us : List (QUnit k)) (ps : List (Quantity k)),
+theorem decompose_sum : ∀ (x : Quantity k κ) (us : List (QUnit k)) (ps : List (Quantity k κ)),
     decompose x us = .ok ps → (ps.map value).sum = x.value
   | x, [], ps, h => by simp [decompose] at h
   | x, [u], ps, h => by
@@ -253,7 +251,7 @@ theorem decompose_sum : ∀ (x : Quantity k) (us : List (QUnit k)) (ps : List (Q
       | ok rs =>
         rw [e] at h; simp only [Except.map, Except.ok.injEq] at h; subst h
         have := decompose_sum _ _ _ e
-        simp only [List.map_cons, List.sum_cons, this, value_ofValue, value_make, Decimal.val_ofInt]
+        simp only [List.map_cons, List.sum_cons, this, value_ofValue, value_adopt, value_make, Decimal.val_ofInt]
         grind
     · simp at h
 
@@ -422,7 +420,7 @@ theorem largestRemainder_within (size : Nat) (ws : List Nat) (i : Nat) (h : i < 
 /-- **Allocates** a whole number of quanta by integer ratios (largest remainder), in the common unit:
 `outOfDomain` unless the quantum is positive and divides the quantity, and when the ratios sum to zero (all-zero
 weights, or none, are an invalid parameter; a zero divisor is a quantity). -/
-def allocate (x : Quantity k) (ratios : List Nat) (quantum : Quantity k) : Outcome (List (Quantity k)) :=
+def allocate (x : Quantity k κ) (ratios : List Nat) (quantum : Quantity k κ) : Outcome (List (Quantity k κ)) :=
   if hq : quantum.value ≤ 0 then .error .outOfDomain else
   let t := x.value / quantum.value
   if ht : t.den ≠ 1 then .error .outOfDomain else
@@ -431,10 +429,10 @@ def allocate (x : Quantity k) (ratios : List Nat) (quantum : Quantity k) : Outco
   let shares := largestRemainder t.num.natAbs ratios
   let sign : Int := if t.num < 0 then -1 else 1
   .ok (shares.map fun (s : Nat) => (ofValue c.1 (((sign * (s : Int) : Int) : Rat) * quantum.value)
-    (int_mul_in _ (common_in x quantum).2)).withKind (joinKind x.kind quantum.kind))
+    (int_mul_in _ (common_in x quantum).2)))
 
 /-- `n` equal parts. -/
-def split (x : Quantity k) (parts : Nat) (quantum : Quantity k) : Outcome (List (Quantity k)) :=
+def split (x : Quantity k κ) (parts : Nat) (quantum : Quantity k κ) : Outcome (List (Quantity k κ)) :=
   if parts = 0 then .error .outOfDomain else allocate x (List.replicate parts 1) quantum
 
 theorem sum_map_mul_right (l : List Nat) (f : Nat → Int) (c : Rat) :
@@ -453,7 +451,7 @@ theorem rat_num_of_den_one {t : Rat} (h : t.den = 1) : (t.num : Rat) = t := by
   rw [show ((1 : Nat) : Rat) = 1 from rfl]; grind
 
 /-- **The parts sum to the whole.** -/
-theorem allocate_sum {x quantum : Quantity k} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
+theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
     (ps.map value).sum = x.value := by
   unfold allocate at h
   split at h; · simp at h
@@ -464,7 +462,7 @@ theorem allocate_sum {x quantum : Quantity k} {ratios : List Nat} {ps} (h : allo
   split at h; · simp at h
   rename_i hr
   simp only [Except.ok.injEq] at h; subst h
-  simp only [List.map_map, Function.comp_def, value_withKind, value_ofValue]
+  simp only [List.map_map, Function.comp_def, value_ofValue]
   rw [sum_map_mul_right]
   have hsum : ((largestRemainder (x.value / quantum.value).num.natAbs ratios).map fun (s : Nat) =>
       ((if (x.value / quantum.value).num < 0 then -1 else 1 : Int) * (s : Int))).sum =
@@ -524,7 +522,7 @@ theorem bands_mem (P : Rat → Prop) (h0 : P 0) (hsub : ∀ a b, P a → P b →
 /-- **Partitions** into bands at breakpoints (tax brackets): the part of the quantity's magnitude between each two,
 with its sign, in a unit every one of them has a decimal amount in; `outOfDomain` unless the breakpoints increase
 above zero. -/
-def partition (x : Quantity k) (breakpoints : List (Quantity k)) : Outcome (List (Quantity k)) :=
+def partition (x : Quantity k κ) (breakpoints : List (Quantity k κ)) : Outcome (List (Quantity k κ)) :=
   if increasing 0 (breakpoints.map value) then
     let c := commonAll x.qunit breakpoints
     let D : Rat → Prop := fun v => IsDecimal (v / c.1.1.factor)
@@ -548,7 +546,7 @@ def partition (x : Quantity k) (breakpoints : List (Quantity k)) : Outcome (List
   else .error .outOfDomain
 
 /-- **The bands sum to the whole.** -/
-theorem partition_sum {x : Quantity k} {bps ps} (h : partition x bps = .ok ps) : (ps.map value).sum = x.value := by
+theorem partition_sum {x : Quantity k κ} {bps ps} (h : partition x bps = .ok ps) : (ps.map value).sum = x.value := by
   unfold partition at h; split at h
   · rename_i hinc
     simp only [Except.ok.injEq] at h; subst h
@@ -574,17 +572,17 @@ theorem partition_sum {x : Quantity k} {bps ps} (h : partition x bps = .ok ps) :
 /-- **Prorates**: the quantity times `part / whole`, rounded to a whole number of quanta by a mode, in the common unit:
 `outOfDomain` unless the quantum is positive, then `divisionByZero` for a zero whole, `inexact` for a rounding
 `unnecessary` that would change the share. -/
-def prorate (x : Quantity k) (part whole : Decimal) (quantum : Quantity k) (mode : RoundingMode) :
-    Outcome (Quantity k) :=
+def prorate (x : Quantity k κ) (part whole : Decimal) (quantum : Quantity k κ) (mode : RoundingMode) :
+    Outcome (Quantity k κ) :=
   if quantum.value ≤ 0 then .error .outOfDomain else
   if whole.val = 0 then .error .divisionByZero else
   if mode = .unnecessary ∧ (x.value * part.val / whole.val / quantum.value).den ≠ 1 then .error .inexact else
   .ok ((ofValue (common x.qunit quantum.qunit).1
     (roundRat (x.value * part.val / whole.val / quantum.value) mode * quantum.value)
-    (int_mul_in _ (common_in x quantum).2)).withKind (joinKind x.kind quantum.kind))
+    (int_mul_in _ (common_in x quantum).2)))
 
 /-- **Within one quantum** of the exact share. -/
-theorem prorate_within {x quantum r : Quantity k} {part whole : Decimal} {mode}
+theorem prorate_within {x quantum r : Quantity k κ} {part whole : Decimal} {mode}
     (h : prorate x part whole quantum mode = .ok r) :
     r.value - quantum.value < x.value * part.val / whole.val ∧
     x.value * part.val / whole.val < r.value + quantum.value := by
@@ -592,7 +590,7 @@ theorem prorate_within {x quantum r : Quantity k} {part whole : Decimal} {mode}
   rename_i hq; have hq := Rat.not_le.1 hq
   split at h; · simp at h
   split at h; · simp at h
-  simp only [Except.ok.injEq] at h; subst h; rw [value_withKind, value_ofValue]
+  simp only [Except.ok.injEq] at h; subst h; rw [value_ofValue]
   generalize x.value * part.val / whole.val = v
   have ⟨h1, h2⟩ := roundRat_within (v / quantum.value) mode
   generalize roundRat (v / quantum.value) mode = n at h1 h2
@@ -603,20 +601,20 @@ theorem prorate_within {x quantum r : Quantity k} {part whole : Decimal} {mode}
 
 /-! ## Totals -/
 
-theorem foldl_add_value (xs : List (Quantity k)) : ∀ acc : Quantity k,
+theorem foldl_add_value (xs : List (Quantity k κ)) : ∀ acc : Quantity k κ,
     (xs.foldl (· + ·) acc).value = acc.value + (xs.map value).sum := by
   induction xs with
   | nil => intro acc; simp [Rat.add_zero]
   | cons a l ih => intro acc; simp only [List.foldl_cons, ih, value_add, List.map_cons, List.sum_cons]; grind
 
 /-- **The total of a list in a unit** (zero for an empty one: the sum reducer of the unit). -/
-def sumIn (u : QUnit k) (xs : List (Quantity k)) : Quantity k := xs.foldl (· + ·) (zero u)
+def sumIn (u : QUnit k) (xs : List (Quantity k κ)) : Quantity k κ := xs.foldl (· + ·) (zero u)
 /-- **The total of a non-empty list.** -/
-def sumAll (x : Quantity k) (xs : List (Quantity k)) : Quantity k := xs.foldl (· + ·) x
+def sumAll (x : Quantity k κ) (xs : List (Quantity k κ)) : Quantity k κ := xs.foldl (· + ·) x
 
-theorem sumIn_value (u : QUnit k) (xs : List (Quantity k)) : (sumIn u xs).value = (xs.map value).sum := by
+theorem sumIn_value (u : QUnit k) (xs : List (Quantity k κ)) : (sumIn u xs).value = (xs.map value).sum := by
   simp [sumIn, foldl_add_value, Rat.zero_add]
-theorem sumAll_value (x : Quantity k) (xs : List (Quantity k)) :
+theorem sumAll_value (x : Quantity k κ) (xs : List (Quantity k κ)) :
     (sumAll x xs).value = x.value + (xs.map value).sum := foldl_add_value xs x
 
 /-- A quantity of some dimension (decoded text, or a heterogeneous list). -/
@@ -651,7 +649,7 @@ def sumByDimension (xs : List Some) : List Some := xs.foldl addInto []
 /-- The total value of the quantities of a dimension in a list. -/
 def totalOf (k : Dimension) (xs : List Some) : Rat := ((xs.filter fun s => s.1 == k).map Some.value).sum
 
-theorem cast_value {k k' : Dimension} (h : k = k') (q : Quantity k) : (h ▸ q).value = q.value := by subst h; rfl
+theorem cast_value {k k' : Dimension} (h : k = k') (q : Quantity k κ) : (h ▸ q).value = q.value := by subst h; rfl
 
 theorem totalOf_addInto (k : Dimension) : ∀ (ts : List Some) (q : Some),
     totalOf k (addInto ts q) = totalOf k ts + if q.1 == k then q.value else 0
@@ -684,10 +682,10 @@ theorem sumByDimension_total (k : Dimension) (xs : List Some) : totalOf k (sumBy
 /-! ## Units defined by quantities, dimensions checked at runtime, the normal form -/
 
 /-- **A unit defined by a quantity** (`1 mi` is `1609.344 m`): `outOfDomain` unless it is positive. -/
-def defineUnit (q : Quantity k) : Outcome (QUnit k) :=
+def defineUnit (q : Quantity k κ) : Outcome (QUnit k) :=
   if h : 0 < q.value then .ok ⟨⟨k, q.value, h⟩, rfl⟩ else .error .outOfDomain
 
-theorem defineUnit_value {q : Quantity k} {u} (h : defineUnit q = .ok u) : (make 1 u).value = q.value := by
+theorem defineUnit_value {q : Quantity k κ} {u} (h : defineUnit q = .ok u) : (make 1 u).value = q.value := by
   unfold defineUnit at h; split at h
   · simp only [Except.ok.injEq] at h; subst h; show (1 : Decimal).val * q.value = q.value
     show ((1 : Int) : Rat) * q.value = q.value; simp
@@ -734,18 +732,18 @@ theorem isDecimal_mul_rest (r : Rat) : IsDecimal (r * ((strip25 r.den).2.2 : Rat
 
 /-- **The normal form of a value**: its digits in the base unit when they are a decimal, else in the unit `1/q` with
 `q` the part of the value's denominator coprime to 10 (`5/9 K`'s amount `5` in `K×1/9`). -/
-def normalOf (k : Dimension) (v : Rat) : Quantity k :=
+def normalOf (k : Dimension) (v : Rat) : Quantity k κ :=
   let q := (strip25 v.den).2.2
   have hq : (0 : Rat) < q := by
     obtain ⟨e, -⟩ := strip25_spec v.den
     have : q ≠ 0 := by intro h0; simp only [q] at h0; rw [h0, Nat.mul_zero] at e; exact Nat.ne_of_gt v.den_pos e
     exact_mod_cast Nat.pos_of_ne_zero this
-  ⟨⟨k, (q : Rat)⁻¹, Rat.inv_pos.2 hq⟩, ⟨v * q, isDecimal_mul_rest v⟩, rfl, none⟩
+  ⟨⟨k, (q : Rat)⁻¹, Rat.inv_pos.2 hq⟩, ⟨v * q, isDecimal_mul_rest v⟩, rfl⟩
 
 /-- **The normal form**: one quantity per value. -/
-def normalize (x : Quantity k) : Quantity k := (normalOf k x.value).withKind x.kind
+def normalize (x : Quantity k κ) : Quantity k κ := (normalOf k x.value)
 
-theorem normalOf_value (k : Dimension) (v : Rat) : (normalOf k v).value = v := by
+theorem normalOf_value (k : Dimension) (v : Rat) : (normalOf k v : Quantity k κ).value = v := by
   have : ((strip25 v.den).2.2 : Rat) ≠ 0 := by
     obtain ⟨e, -⟩ := strip25_spec v.den
     intro h0; have : (strip25 v.den).2.2 = 0 := by exact_mod_cast h0
@@ -754,17 +752,17 @@ theorem normalOf_value (k : Dimension) (v : Rat) : (normalOf k v).value = v := b
   generalize ((strip25 v.den).2.2 : Rat) = q at this ⊢
   grind
 
-theorem normalize_value (x : Quantity k) : (normalize x).value = x.value := normalOf_value k x.value
+theorem normalize_value (x : Quantity k κ) : (normalize x).value = x.value := normalOf_value k x.value
 
-/-- **Equivalent quantities of one kind have one normal form** (the kind is kept, not part of the value). -/
-theorem normalize_eq {x y : Quantity k} (h : equiv x y) (hk : x.kind = y.kind) : normalize x = normalize y := by
-  simp only [normalize]; rw [show x.value = y.value from h, hk]
+/-- **Equivalent quantities of one kind have one normal form** (the kind is kept: it is in the type). -/
+theorem normalize_eq {x y : Quantity k κ} (h : equiv x y) : normalize x = normalize y := by
+  simp only [normalize]; rw [show x.value = y.value from h]
 
 /-- **`min` and `max` are associative** (on values: ties may pick either equal argument). -/
-theorem min_assoc (x y z : Quantity k) : equiv (min (min x y) z) (min x (min y z)) := by
+theorem min_assoc (x y z : Quantity k κ) : equiv (min (min x y) z) (min x (min y z)) := by
   simp only [equiv, min, le_def]; repeat' split
   all_goals grind
-theorem max_assoc (x y z : Quantity k) : equiv (max (max x y) z) (max x (max y z)) := by
+theorem max_assoc (x y z : Quantity k κ) : equiv (max (max x y) z) (max x (max y z)) := by
   simp only [equiv, max, le_def]; repeat' split
   all_goals grind
 

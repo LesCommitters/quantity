@@ -44,7 +44,7 @@ def gap {α : Type} (why : String) : Run α := throw (.gap why)
 def ratText (q : Rat) : String := if q.den == 1 then toString q.num else s!"{q.num}/{q.den}"
 def dimText (k : Dimension) : String := let p := k.print; if p.isEmpty then "1" else p
 
-def valueJson {k : Dimension} (x : Quantity k) : Json :=
+def valueJson {k : Dimension} {κ : Option String} (x : Quantity k κ) : Json :=
   Json.mkObj [("dimension", dimText k), ("value", ratText x.value)]
 
 def reasonText : Undefined → String
@@ -270,9 +270,30 @@ def caseOptions (o c : Json) : Json :=
 def isDate (t : String) : Bool :=
   t.length == 10 && (t.toList.zipIdx.all fun (c, i) => if i == 4 || i == 7 then c == '-' else c.isDigit)
 
+/-- An argument as read: its dimension and its kind, known at run time. -/
+abbrev Arg := Quantity.Decoded
+
+/-- An argument's quantity, its kind dropped: for the operations whose result has none. -/
+def plain (a : Arg) : Quantity.Some := ⟨a.1, a.2.2.forget⟩
+
+/-- The kind the arguments of an operation of one kind share, through the library's gateway (`AnyKind.join`):
+refused for two kinds named. An argument of another dimension is left to the operation's own refusal. -/
+def joinedKind (xs : List Arg) : Run (Option String) := do
+  let some k := xs.head?.map (·.1) | return none
+  let same : List (Quantity.AnyKind k) := xs.filterMap fun a => if h : a.1 = k then some (h ▸ a.2) else none
+  match Quantity.AnyKind.join same with
+  | some ⟨κ, _⟩ => return κ
+  | none => early "refused"
+
+/-- A quantity of a run-time kind. -/
+def tagged (kind : Option String) (x : Quantity.Some) : Arg :=
+  match kind with
+  | none => ⟨x.1, none, x.2⟩
+  | some s => ⟨x.1, some s, x.2.asKind s⟩
+
 /-- A text read by the argument codec: a symbol the specification names and the library lacks is `unsupported`, any
 other text it cannot read `malformed`. -/
-def readArg (env : Env) (t : String) : Run Quantity.Some :=
+def readArg (env : Env) (t : String) : Run Quantity.Decoded :=
   match decode env.args t with
   | .ok x => pure x
   | .error m =>
@@ -283,7 +304,7 @@ def readArg (env : Env) (t : String) : Run Quantity.Some :=
     early (if unknown then "unsupported" else "malformed")
 
 def unitArg (env : Env) (sym : String) : Run Quantity.Some :=
-  if sym == "1" || sym.isEmpty then pure ⟨Dimension.one, Quantity.make 1 ⟨QUnit'.one, rfl⟩⟩ else readArg env s!"1 {sym}"
+  if sym == "1" || sym.isEmpty then pure ⟨Dimension.one, Quantity.make 1 ⟨QUnit'.one, rfl⟩⟩ else plain <$> readArg env s!"1 {sym}"
 
 
 /-- A positive rational from its text, `p` or `p/q` (`p` a decimal). -/
@@ -314,21 +335,21 @@ def scaleArg (c : Json) : Run Nat :=
 mutual
 /-- An argument: a text; `{of, in}`, that quantity in the unit `in` × its base unit; `{digits, exponent, unit}`;
 `{op, args, …}`, an expression; a complex value is unsupported. -/
-partial def argOf (env : Env) : Json → Run Quantity.Some
+partial def argAny (env : Env) : Json → Run Arg
   | .str t => readArg env t
   | j => do
     if (field? j "re").isSome then early "unsupported"
     if let some kind := str? j "kind" then
-      let ⟨k, x⟩ ← argOf env ((field? j "value").getD .null)
-      return ⟨k, x.withKind (some kind)⟩
+      let ⟨k, _, x⟩ ← argAny env ((field? j "value").getD .null)
+      return ⟨k, some kind, x.forget.asKind kind⟩
     if let some op := str? j "op" then return ← exprOf env op j
     if let some t := str? j "of" then
-      let ⟨k, x⟩ ← readArg env t
+      let ⟨k, _, x⟩ ← readArg env t
       let some f := ratOf ((str? j "in").getD "1") | gap s!"unit factor {j.compress}"
       if h : 0 < f then
         let u : QUnit k := ⟨⟨k, f, h⟩, rfl⟩
         match x.convert u with
-        | .ok y => return ⟨k, y⟩
+        | .ok y => return ⟨k, _, y⟩
         | .error _ => gap s!"{t} has no decimal amount in {j.compress}"
       else gap s!"unit factor not positive {j.compress}"
     if let some d := str? j "digits" then
@@ -337,12 +358,19 @@ partial def argOf (env : Env) : Json → Run Quantity.Some
       let neg := d.startsWith "-"
       let some n := digitsValue (if neg then (d.drop 1).toString else d) | gap s!"digits {d}"
       let m : Int := if neg then -(n : Int) else n
-      return ⟨k, ← value (Quantity.make? m e u.qunit)⟩
+      return ⟨k, none, ← value (Quantity.make? m e u.qunit)⟩
     gap s!"argument {j.compress}"
 
-partial def exprOf (env : Env) (op : String) (j : Json) : Run Quantity.Some := do
+partial def argOf (env : Env) (j : Json) : Run Quantity.Some := plain <$> argAny env j
+
+partial def exprOf (env : Env) (op : String) (j : Json) : Run Arg := do
   let .ok (.arr as) := j.getObjVal? "args" | gap "expression without args"
-  let xs ← as.toList.mapM (argOf env)
+  let axs ← as.toList.mapM (argAny env)
+  -- an operation of one kind keeps the kind its arguments share (refused for two); the others give none
+  let kind ← if ["sum", "subtract", "round", "convertRounded"].contains op then joinedKind axs else pure none
+  return tagged kind (← exprValue env op j (axs.map plain))
+
+partial def exprValue (env : Env) (op : String) (j : Json) (xs : List Quantity.Some) : Run Quantity.Some := do
   let refined (a b : Quantity.Some) : Run (Quantity a.1) :=
     match Quantity.Some.refine b a.1 with | some y => pure y | none => early "refused"
   match op, xs with
@@ -526,10 +554,11 @@ def operateUnits (env : Env) (c : Json) : Run Json := do
     let amount := (decimalText? v).getD (ratText v)
     return Json.mkObj [("text", if x.1 == Dimension.one then amount else s!"{amount} {dimText x.1}")]
   | "isMultipleOf", [a, b] => do
-    let x ← argOf env a
-    let y ← argOf env b
+    let ax ← argAny env a
+    let ay ← argAny env b
+    let (x, y) := (plain ax, plain ay)
     if x.1 != y.1 then early "refused"
-    if let (some p, some q) := (x.2.kind, y.2.kind) then if p != q then early "refused"
+    discard <| joinedKind [ax, ay]
     if y.2.value ≤ 0 then early "out-of-domain"
     return Lean.toJson ((x.2.value / y.2.value).den == 1)
   | op, _ => gap s!"{op} arguments"
@@ -579,11 +608,11 @@ inductive Coder where
   | one (c : Codec)
   | two (p : Paired)
 
-def Coder.encode : Coder → Quantity k → Except WriteReason String
+def Coder.encode : Coder → Quantity k κ → Except WriteReason String
   | .one c, x => Quantity.encode c x
   | .two p, x => p.encode x
 
-def Coder.decode : Coder → String → Except ReadReason (Σ k, Quantity k)
+def Coder.decode : Coder → String → Except ReadReason Quantity.Decoded
   | .one c, t => Quantity.decode c t
   | .two p, t => p.decode t
 
@@ -649,15 +678,15 @@ def pointSymbol (env : Env) (t : String) : Option (Scale kelvin) := do
 /-- A point read: its amount in the scale's degrees (`-160/9 °C`); below the scale's lowest, `out-of-domain`. -/
 def pointOf (env : Env) (sc : Scale kelvin) (t : String) : Run (Point kelvin) := do
   let amount := " ".intercalate (t.splitOn " ").dropLast
-  let ⟨k, x⟩ ← readArg env s!"{amount} K"
+  let ⟨k, _, x⟩ ← readArg env s!"{amount} K"
   if k != kelvin then early "malformed"
   have h := Rat.mul_pos sc.unit.1.pos x.unit.pos
-  value (Point.ofOffset? sc ⟨⟨kelvin, sc.unit.1.factor * x.unit.factor, h⟩, x.amount, rfl, none⟩)
+  value (Point.ofOffset? sc ⟨⟨kelvin, sc.unit.1.factor * x.unit.factor, h⟩, x.amount, rfl⟩)
 
 def termOf (env : Env) : Json → Run Term
   | .str t => match pointSymbol env t with
     | some sc => return .p (← pointOf env sc t)
-    | none => return .q (← readArg env t)
+    | none => return .q (plain (← readArg env t))
   | j => return .q (← argOf env j)
 
 /-- A point's amount on its scale as text: decimal digits, or `p/q`. -/
@@ -760,7 +789,7 @@ partial def operate (env : Env) (c : Json) : Run Json := do
       | _, _ => (str? c "unit").getD ""
     -- its kind (D88): the one its operands share where the operation keeps it, else none
     let kind ← if kindKeepingOps.contains op then
-        pure ((← as.toList.mapM (argOf env)).filterMap (·.2.kind)).head?
+        joinedKind (← as.toList.mapM (argAny env))
       else pure none
     let some u := env.vocabulary.parseUnit sym | early "refused"
     if u.dimension != d then early "refused"
@@ -789,7 +818,7 @@ partial def operate (env : Env) (c : Json) : Run Json := do
         | .ok t => t
         | .error e => e.name
       let reads := match decode m (if first == "" then "1e3" else s!"1e3 {first}") with
-        | .ok ⟨_, x⟩ => valueJson x
+        | .ok ⟨_, _, x⟩ => valueJson x
         | .error e => Json.str e.name
       return ((vocabularyJson m.vocabulary).setObjVal! "probe" probe).setObjVal! "reads" reads
     | _ => match va.merge vb with
@@ -798,7 +827,7 @@ partial def operate (env : Env) (c : Json) : Run Json := do
   if op == "generate" then
     let [g] := as.toList | early "malformed"
     let bound (k : String) : Run (Option Quantity.Some) := match g.getObjValD k with
-      | .str t => do pure (some (← readArg env t))
+      | .str t => do pure (some (plain (← readArg env t)))
       | _ => pure none
     let lo ← bound "minimum"
     let hi ← bound "maximum"
@@ -850,7 +879,7 @@ partial def operate (env : Env) (c : Json) : Run Json := do
     let codec ← coderFor env c
     let [.str t] := as.toList | early "malformed"
     return match codec.decode t with
-      | .ok ⟨_, x⟩ => valueJson x
+      | .ok ⟨_, _, x⟩ => valueJson x
       | .error m => Json.str m.name
   if let some r := operatePoints env c as.toList then return ← r
   if unitOps.contains op then return ← operateUnits env c
@@ -867,12 +896,12 @@ partial def operate (env : Env) (c : Json) : Run Json := do
       | some "option", false => Json.mkObj [("option", got)]
       | _, true => Json.mkObj [("failure", got)]
       | _, false => Json.mkObj [("success", got)]
-  let xs ← as.toList.mapM (argOf env)
-  -- the operations of one kind (VIM 1.2): two kinds named among the operands are refused
-  let kindKeeping := kindKeepingOps
-  if kindKeeping.contains op then
-    let named := xs.filterMap (·.2.kind)
-    if named.any (· != named.headD "") then early "refused"
+  let axs ← as.toList.mapM (argAny env)
+  -- the operations of one kind (VIM 1.2): two kinds named among the operands are refused, by the library's gateway
+  if kindKeepingOps.contains op then discard <| joinedKind axs
+  let xs := axs.map plain
+  -- an argument with its kind, for the operations that write it (a value is written in a text of its kind, D88)
+  let kindedAt (i : Nat) : Arg := axs.getD i ⟨Dimension.one, none, one.2⟩
   -- a result, then converted into the unit asked when the case gives one; refused first, before any other reason
   let thenIn {k : Dimension} (r : Outcome (Quantity k)) : Run Json := do
     let some sym := str? c "unit" | pure (outcomeJson r valueJson)
@@ -922,7 +951,6 @@ partial def operate (env : Env) (c : Json) : Run Json := do
       | .str t => t.toNat?
       | _ => none
     let some rs := rj.toList.mapM nat | pure "out-of-domain"
-    if (y.kind.isSome && a.2.kind.isSome && y.kind != a.2.kind) then return "refused"
     return outcomeJson (a.2.allocate rs y) fun l => Json.arr (l.map valueJson).toArray
   | "split", [a, q] => do
     let some n := nat? c "parts" | gap "parts"
@@ -931,7 +959,7 @@ partial def operate (env : Env) (c : Json) : Run Json := do
     -- the sum of nothing: zero in the unit given, none without one
     let some sym := str? c "unit" | early "out-of-domain"
     let ⟨_, u⟩ ← unitArg env sym
-    pure (valueJson (Quantity.sumIn u.qunit []))
+    pure (valueJson (Quantity.sumIn u.qunit ([] : List (Quantity _))))
   | "sumAll", a :: rest => do
     let some ys := rest.mapM (Quantity.Some.refine · a.1) | pure "refused"
     let totals := (orders (a.2 :: ys)).filterMap fun
@@ -953,23 +981,23 @@ partial def operate (env : Env) (c : Json) : Run Json := do
         match reader.decode t with
         | .ok y => pure y
         | .error _ => early "malformed"
-      | _, _ => pure x
-    return match codec.encode x.2 with
+      | _, _ => pure (kindedAt 0)
+    return match codec.encode x.2.2 with
       | .ok t => Json.mkObj [("text", t)]
       | .error m => Json.str m.name
-  | "compact", [a] => pure (writeJson (compactText env.vocabulary a.2))
+  | "compact", [_] => pure (writeJson (compactText env.vocabulary (kindedAt 0).2.2))
   | "write", xs => do
     let written (j : Json) : String := match j with
       | .str t => " ".intercalate ((t.splitOn " ").drop 1)
       | _ => ""
     match str? c "policy", xs with
-    | some "compact", [a] => pure (writeJson (compactText env.vocabulary a.2))
-    | some "as-given", [a] => pure (writeJson (textIn env.vocabulary (written as[0]!) a.2))
-    | some "one-unit", xs => do
+    | some "compact", [_] => pure (writeJson (compactText env.vocabulary (kindedAt 0).2.2))
+    | some "as-given", [_] => pure (writeJson (textIn env.vocabulary (written as[0]!) (kindedAt 0).2.2))
+    | some "one-unit", _ => do
       let some sym := str? c "unit" | early "malformed"
       let mut texts : Array Json := #[]
-      for x in xs do
-        match textIn env.vocabulary sym x.2 with
+      for x in axs do
+        match textIn env.vocabulary sym x.2.2 with
         | .ok t => texts := texts.push (Json.str t)
         | .error e => return Json.str e.name
       pure (Json.mkObj [("texts", Json.arr texts)])
@@ -980,9 +1008,9 @@ partial def operate (env : Env) (c : Json) : Run Json := do
     let opts := entryOptions env entry c
     if [opts.getObjValD "write", opts.getObjValD "precision", opts.getObjValD "fractions"].all (· == .null) then
       early "malformed"
-    pure (match codec.encode a.2 with
+    pure (match codec.encode (kindedAt 0).2.2 with
       | .ok t => match codec.decode t with
-        | .ok ⟨k, y⟩ => if k == a.1 && y.value == a.2.value then valueJson y else "refused"
+        | .ok ⟨k, _, y⟩ => if k == a.1 && y.value == a.2.value then valueJson y else "refused"
         | .error _ => "refused"
       | .error _ => "refused")
   | "sign", [a] => pure (Lean.toJson a.2.sign)

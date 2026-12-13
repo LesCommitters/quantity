@@ -1072,6 +1072,12 @@ def excessOf (n : Notation) (k : Dimension) (a : Rat) : Except ReadReason Rat :=
   if n.read.excessDecimals == .reject || p.mode == .unnecessary then throw .excessDecimals
   pure ((roundRat x p.mode : Rat) / Reader.pow10 s)
 
+/-- A quantity read from a text: its dimension and its kind are known once read. -/
+abbrev Decoded := Σ k, Quantity.AnyKind k
+
+/-- A quantity read in a unit naming no kind. -/
+def Decoded.ofNoKind : (Σ k, Quantity k) → Decoded | ⟨k, q⟩ => ⟨k, none, q⟩
+
 /-- A quantity of an exact amount in a unit: the amount as it is when it has a decimal, else its numerator in the
 unit divided by its denominator (`1/3 h` is one twenty minutes). -/
 def quantityOf (u : QUnit') (a : Rat) : Σ k, Quantity k :=
@@ -1082,19 +1088,19 @@ def quantityOf (u : QUnit') (a : Rat) : Σ k, Quantity k :=
 
 /-- A parse's quantity: a quantity's, or a compound's sum (one dimension, units decreasing, each part less than one
 of the unit before), written in its last unit. -/
-def partsValue (v : Vocabulary) (n : Notation) (ps : List Reader.Part) : Except ReadReason (Σ k, Quantity k) := do
+def partsValue (v : Vocabulary) (n : Notation) (ps : List Reader.Part) : Except ReadReason Decoded := do
   match ps with
   | [p] =>
     if p.ambiguous then throw .ambiguous
     let m ← p.mag
     let a := if p.neg then -m else m
     match p.unit with
-    | none => let a ← excessOf n Dimension.one a; pure (quantityOf QUnit'.one a)
+    | none => let a ← excessOf n Dimension.one a; pure (.ofNoKind (quantityOf QUnit'.one a))
     | some (u, t) =>
       let w ← readUnitOf v n.read.maximumExponent u
       let a ← excessOf n w.dimension a
       let ⟨k, q⟩ := quantityOf w a
-      pure ⟨k, q.withKind (v.kindOf? t)⟩
+      pure ⟨k, v.kindOf? t, q.adopt⟩
   | first :: _ =>
     let mut parts : List (QUnit' × Rat) := []
     for p in ps do
@@ -1112,11 +1118,11 @@ def partsValue (v : Vocabulary) (n : Notation) (ps : List Reader.Part) : Except 
       sum := sum + m * w.factor
     let some (last, _) := parts.getLast? | throw .syntax
     let a ← excessOf n w0.dimension (sum / last.factor)
-    pure (quantityOf last (if first.neg then -a else a))
+    pure (.ofNoKind (quantityOf last (if first.neg then -a else a)))
   | [] => throw .syntax
 
 /-- **Reads a text** with a vocabulary and a notation: its quantity, or why it is refused (quantity-spec D66). -/
-def readText (v : Vocabulary) (n : Notation) (t : String) : Except ReadReason (Σ k, Quantity k) := do
+def readText (v : Vocabulary) (n : Notation) (t : String) : Except ReadReason Decoded := do
   let s := t.toList.toArray
   if s.size > n.read.maximumLength then throw .range
   if s.any Reader.otherDigit then throw .digits
@@ -1155,14 +1161,14 @@ def readText (v : Vocabulary) (n : Notation) (t : String) : Except ReadReason (�
   let outcomes := allowed.map fun (_, _, _, ps) => partsValue v n ps
   let values := outcomes.filterMap fun o => o.toOption
   match values with
-  | x :: rest => if rest.any (fun y => y.2.value != x.2.value || y.1 != x.1) then throw .ambiguous else pure x
+  | x :: rest => if rest.any (fun y => y.2.2.value != x.2.2.value || y.1 != x.1) then throw .ambiguous else pure x
   | [] =>
     let reasons := outcomes.filterMap fun o => match o with | .error e => some e | .ok _ => none
     let semantic : List ReadReason := [.range, .zeroDenominator, .improperFraction, .compoundOrder, .excessDecimals]
     throw ((semantic.find? reasons.contains).getD (reasons.headD .syntax))
 
 /-- Reads a quantity with a codec (`look` is kept for compiled codecs; the reader builds its own tables). -/
-def decodeWith (_look : String → Option QUnit') (c : Codec) (text : String) : Except ReadReason (Σ k, Quantity k) :=
+def decodeWith (_look : String → Option QUnit') (c : Codec) (text : String) : Except ReadReason Decoded :=
   readText c.vocabulary c.style text
 
 /-! ## Writing: a function of the value alone
@@ -1490,7 +1496,7 @@ def writeText (v : Vocabulary) (n : Notation) (d : Dimension) (val : Rat) (kind 
   -- a text its own reader would not read back to the value written is no writing (TW21)
   let written := (match Writer.precisionOf n d a with | some (s, m, _) => Writer.roundTo a s m | none => a) * f
   match readText reader readerStyle text with
-  | .ok ⟨d', y⟩ => if d' != d || y.value != written then throw .unreadable
+  | .ok ⟨d', _, y⟩ => if d' != d || y.value != written then throw .unreadable
   | .error e => throw (if e == .range then .outOfRange else .unreadable)
   pure text
 
@@ -1507,32 +1513,35 @@ def amountIn (amount : Rat) (unit : String) (fractions : Bool) : Except WriteRea
 
 /-- **A quantity in its compact unit** (TW22): the largest unit of a power of ten keeping the amount at least one
 (`1500 m` is `1.5 km`, `10 kV/mm` is `10 MV/m`), of its kind or of none (D88). -/
-def compactText (v : Vocabulary) (x : Quantity k) : Except WriteReason String :=
+def compactText (v : Vocabulary) (x : Quantity k κ) : Except WriteReason String :=
   let (f, u) := Writer.compactUnit v (Writer.names v) x.unit.dimension x.kind x.value 1000000
   amountIn (x.value / f) u false
 
 /-- **A quantity in a unit** a symbol names: refused for a unit of another dimension or naming another kind (D88). -/
-def textIn (v : Vocabulary) (sym : String) (x : Quantity k) (fractions : Bool := false) : Except WriteReason String := do
+def textIn (v : Vocabulary) (sym : String) (x : Quantity k κ) (fractions : Bool := false) : Except WriteReason String := do
   let some u := v.parseUnit sym | throw .refused
   if u.dimension != x.unit.dimension then throw .refused
   if let some kd := v.kindOf? sym then if x.kind != some kd then throw .refused
   amountIn (x.value / u.factor) sym fractions
 
 /-- **Writes a quantity** with a codec: the round-trip tables show it reads back. -/
-def encode (c : Codec) (x : Quantity k) : Except WriteReason String :=
+def encode (c : Codec) (x : Quantity k κ) : Except WriteReason String :=
   writeText c.vocabulary c.style x.unit.dimension x.value x.kind
 
 /-- **Reads a quantity**: its dimension is known once read (`Σ k, Quantity k`). -/
-def decode (c : Codec) (text : String) : Except ReadReason (Σ k, Quantity k) := decodeWith (fun _ => none) c text
+def decode (c : Codec) (text : String) : Except ReadReason Decoded := decodeWith (fun _ => none) c text
 
 /-- **A round trip**: the quantity written with a codec and read back, the same value; refused when the codec's
 precision would change it (writing rounded is `encode`). -/
-def roundTrip (c : Codec) (x : Quantity k) : Except String (Quantity k) := do
+def roundTrip (c : Codec) (x : Quantity k κ) : Except String (Quantity k κ) := do
   let t ← (encode c x).mapError toString
-  let ⟨k', y⟩ ← (decode c t).mapError toString
+  let ⟨k', κ', y⟩ ← (decode c t).mapError toString
   if h : k' = k then
-    if y.value == x.value then pure (h ▸ y)
-    else throw s!"{t} reads back as another value: the precision would change it"
+    if hκ : κ' = κ then
+      let y : Quantity k κ := hκ ▸ h ▸ y
+      if y.value == x.value then pure y
+      else throw s!"{t} reads back as another value: the precision would change it"
+    else throw s!"{t} reads back as another kind"
   else throw s!"{t} reads back in another dimension"
 
 /-- A codec's symbols indexed for reading (in any case when it reads so): the first declared wins. -/
@@ -1551,13 +1560,13 @@ structure Compiled where
 written by one. -/
 def Codec.compile (c : Codec) : Compiled := ⟨c, c.unitIndex, rfl⟩
 
-def Compiled.encode (c : Compiled) (x : Quantity k) : Except WriteReason String := Quantity.encode c.codec x
+def Compiled.encode (c : Compiled) (x : Quantity k κ) : Except WriteReason String := Quantity.encode c.codec x
 
-def Compiled.decode (c : Compiled) (text : String) : Except ReadReason (Σ k, Quantity k) :=
+def Compiled.decode (c : Compiled) (text : String) : Except ReadReason Decoded :=
   decodeWith (fun t => c.units.get? (if c.codec.style.read.anyCase then t.toLower else t)) c.codec text
 
 /-- **Reads a quantity of a dimension**: refused when the text is of another. -/
-def decodeAs (c : Codec) (k : Dimension) (text : String) : Except String (Quantity k) := do
+def decodeAs (c : Codec) (k : Dimension) (text : String) : Except String (Quantity.AnyKind k) := do
   let ⟨k', q⟩ ← (decode c text).mapError toString
   if h : k' = k then return h ▸ q else throw (qerr text s!"a {k'.print}, not a {k.print}")
 
@@ -1612,11 +1621,11 @@ theorem pair_marks {e : Encoder} {d : Decoder} {p : Paired} (h : pair e d = .ok 
   · cases h
 
 /-- **Writes with a pair**: the encoder's notation, the decoder's reading and symbols; read back by the decoder. -/
-def Paired.encode (p : Paired) (x : Quantity k) : Except WriteReason String :=
+def Paired.encode (p : Paired) (x : Quantity k κ) : Except WriteReason String :=
   writeText p.encoder.vocabulary { p.encoder.style with read := p.decoder.style.read } x.unit.dimension x.value x.kind
     p.decoder.vocabulary (paired := true) (readerStyle := p.decoder.style)
 /-- **Reads with a pair**: its decoder. -/
-def Paired.decode (p : Paired) (text : String) : Except ReadReason (Σ k, Quantity k) :=
+def Paired.decode (p : Paired) (text : String) : Except ReadReason Decoded :=
   Quantity.decode ⟨p.decoder.vocabulary, p.decoder.style, p.decoder.checked⟩ text
 
 /-- How a notation writes amounts (D79): its precisions and fractions. -/

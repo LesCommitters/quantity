@@ -12,7 +12,7 @@ def cents : Precision := { scale := some 2, mode := .halfEven }
 
 def mk (v : Vocabulary) (n : Notation) : Codec := match codec v n with | .ok c => c | .error e => panic! e
 def enc (c : Codec) (x : Quantity k) : String := match encode c x with | .ok t => t | .error m => "error: " ++ m.name
-def dec (c : Codec) (t : String) : Option Rat := (decode c t).toOption.map (·.2.value)
+def dec (c : Codec) (t : String) : Option Rat := (decode c t).toOption.map (·.2.2.value)
 def decDimension (c : Codec) (t : String) : Option String := (decode c t).toOption.map (·.1.print)
 def nn (s : String) : String := s.map fun c => if c == nnbsp || c == thinSpace then ' ' else c
 
@@ -121,7 +121,7 @@ def hourU : QUnit' := ⟨sK, 3600, by grind⟩
 #guard dec (mk SI.vocabulary {}) "90 km/h" == some 25
 #guard decDimension (mk SI.vocabulary {}) "3 N" == some "kg·m·s^-2"
 -- refined to a dimension
-#guard (decodeAs plain eurK "5 €").toOption.map (·.value) == some 5
+#guard (decodeAs plain eurK "5 €").toOption.map (·.2.value) == some 5
 #guard (decodeAs plain eurK "5") matches .error _
 -- error messages name the input
 #guard (decode plain "5 $") matches .error .unknownSymbol
@@ -201,7 +201,7 @@ def wide := vocabularyOrPanic [("EUR", [("€", 0), ("k€", 3), ("M€", 6)])]
   | .error _ => false)
 #guard (pair (mk billing Notation.en).encoder (mk wide Notation.de).decoder) matches .error _
 #guard (match pair (mk billing {}).encoder (mk wide {}).decoder with
-  | .ok p => (p.decode "3 M€").toOption.map (·.2.value) == some 3000000 && (p.encode (Quantity.make 2 ⟨QUnit'.decimal eurK 3, rfl⟩)).toOption == some "2000 €"
+  | .ok p => (p.decode "3 M€").toOption.map (·.2.2.value) == some 3000000 && (p.encode (Quantity.make 2 ⟨QUnit'.decimal eurK 3, rfl⟩)).toOption == some "2000 €"
   | .error _ => false)
 -- merges: a plain notation yields to the other, two others must be alike; no conflicting symbol
 #guard (Codec.merge plain (mk SI.vocabulary {})) matches .ok _
@@ -218,12 +218,12 @@ def siC := mk SI.vocabulary {}
 def siCompiled := siC.compile
 def texts : List String := SI.vocabulary.jargon.map (fun (sym, _) => "1.5 " ++ sym) ++
   ["90 km/h", "3 N", "9.81 m·s^-2", "5 $", "1e3 kWh", "7"]
-#guard texts.all fun t => ((siCompiled.decode t).toOption.map fun q => (q.1, q.2.value)) ==
-  ((decode siC t).toOption.map fun q => (q.1, q.2.value))
+#guard texts.all fun t => ((siCompiled.decode t).toOption.map fun q => (q.1, q.2.2.value)) ==
+  ((decode siC t).toOption.map fun q => (q.1, q.2.2.value))
 #guard SI.vocabulary.jargon.all fun (_, u) =>
   let x := Quantity.make (Decimal.make 15 (-1)) ⟨u, rfl⟩
   (siCompiled.encode x).toOption == (encode siC x).toOption
-#guard ((mk billing { read := { anyCase := true } }).compile.decode "5 K€").toOption.map (·.2.value) == some 5000
+#guard ((mk billing { read := { anyCase := true } }).compile.decode "5 K€").toOption.map (·.2.2.value) == some 5000
 
 /-! Abuses refused (each an attack that once got through). -/
 -- a name that is not a name cannot be a dimension: `Dimension.base "m^2"` does not compile
@@ -265,7 +265,7 @@ def before := mk SI.vocabulary { position := .before, fractions := true, read :=
 
 -- round 3: a pair writes nothing its decoder would refuse or round: such a writing is refused
 def third : Quantity SI.length := match decode (mk SI.vocabulary { read := { fractions := true } }) "1/3 m" with
-  | .ok ⟨k, x⟩ => if h : k = SI.length then h ▸ x else Quantity.make 0 SI.m
+  | .ok ⟨k, _, x⟩ => if h : k = SI.length then (h ▸ x).forget else Quantity.make 0 SI.m
   | .error _ => Quantity.make 0 SI.m
 def pairEnc (e d : Codec) (x : Quantity k) : Except WriteReason String := match pair e.encoder d.decoder with
   | .ok p => p.encode x
@@ -355,8 +355,8 @@ def both := mk SI.vocabulary { read := { spaceProduct := true, compound := true 
 -- after a whole part, a proper fraction only: `10 000/3` grouped by spaces is no mixed number
 def frf := mk SI.vocabulary { Notation.fr with fractions := true }
 #guard ["10 000/3 m", "2 500/3 m", "1 5/3 m", "1 0/3 m"].all fun t => (decode frf t) matches .error _
-#guard (match decode frf "1 1/2 m" with | .ok ⟨_, x⟩ => x.value == 3 / 2 | _ => false)
-#guard (match decode frf "10000/3 m" with | .ok ⟨_, x⟩ => x.value == 10000 / 3 | _ => false)
+#guard (match decode frf "1 1/2 m" with | .ok ⟨_, _, x⟩ => x.value == 3 / 2 | _ => false)
+#guard (match decode frf "10000/3 m" with | .ok ⟨_, _, x⟩ => x.value == 10000 / 3 | _ => false)
 -- never written what the codec refuses to read: exponents past 1000, powers of ten past the maximum
 #guard (encode siC (Quantity.make 5 ⟨QUnit'.base ((Dimension.parse "m^1001").getD Dimension.one), rfl⟩)) matches .error _
 def ym := mk (vocabularyOrPanic [("m", [("Ym", 2000)])]) {}
@@ -369,7 +369,7 @@ def ymRoundTrip : Bool := match ym.vocabulary.parseUnit "Ym^2" with
 
 -- a whole part before a fraction character, with or without a space; nothing after a fraction's denominator
 def enf := mk SI.vocabulary { Notation.en with fractions := true }
-#guard ["1 ½ m", "1½ m"].all fun t => match decode enf t with | .ok ⟨_, x⟩ => x.value == 3 / 2 | _ => false
+#guard ["1 ½ m", "1½ m"].all fun t => match decode enf t with | .ok ⟨_, _, x⟩ => x.value == 3 / 2 | _ => false
 #guard ["1/3.5 m", "1/3,5 m", "1/3 000 m", "1/3e2 m", "3 4/5 6/7 m", "1/3¾ m", "1/3½ m", "1 ½½ m"].all fun t =>
   (decode enf t) matches .error _
 -- compact: composed units of symbols of one dimension each, else the base unit (never `kV^3/J`, `mm^-2`, `Hz^2/cm`)
@@ -377,12 +377,12 @@ def compactF := mk SI.vocabulary { unit := .compact, fractions := true }
 #guard [("5 km/L", "5000000 m^-2"), ("5 hPa/kg", "5 hPa/kg"), ("5 kV/µF", "5000000000 A^-3·kg^2·m^4·s^-7"),
   ("5 g/cm^3", "5 kg/L"), ("12 kWh/km", "43.2 kN"), ("1 h^-1", "1/3600 Hz"), ("1 ft/s^2", "30.48 Gal")].all fun (t, w) =>
   match decode siC t with
-  | .ok ⟨_, x⟩ => (encode compactF x).toOption == some w && (compactF.compile.encode x).toOption == some w
+  | .ok ⟨_, _, x⟩ => (encode compactF x).toOption == some w && (compactF.compile.encode x).toOption == some w
   | .error _ => false
 -- the base unit: a symbol naming it, else the dimension's normal form
 #guard [("5 g/cm^3", "5000 kg·m^-3"), ("12 kWh/km", "43200 N"), ("1 ft/s^2", "0.3048 m·s^-2")].all fun (t, w) =>
   match decode siC t with
-  | .ok ⟨_, x⟩ => (encode siC x).toOption == some w && (siCompiled.encode x).toOption == some w
+  | .ok ⟨_, _, x⟩ => (encode siC x).toOption == some w && (siCompiled.encode x).toOption == some w
   | .error _ => false
 
 -- a preferred unit starting like a number is refused by every codec (`Codec.check_preferredPlain`)
@@ -396,12 +396,12 @@ def compactF := mk SI.vocabulary { unit := .compact, fractions := true }
 #guard (decode (mk (vocabularyOrPanic [("J", [("eV", "0.0000000000000000001602176634")])]) {})
   ("1 " ++ String.join (List.replicate 140 "eV⁹⁹⁹·") ++ "eV")) matches .error _
 -- zero compact in its base unit; no amount alone from a codec that reads none
-#guard (decode siC "0 m").toOption.bind (fun ⟨_, x⟩ => (encode (mk SI.vocabulary { unit := .compact }) x).toOption) == some "0 m"
-#guard (decode siC "5").toOption.map (fun ⟨_, x⟩ => (encode (mk SI.vocabulary { read := { unitless := false } }) x) matches .error _) == some true
+#guard (decode siC "0 m").toOption.bind (fun ⟨_, _, x⟩ => (encode (mk SI.vocabulary { unit := .compact }) x).toOption) == some "0 m"
+#guard (decode siC "5").toOption.map (fun ⟨_, _, x⟩ => (encode (mk SI.vocabulary { read := { unitless := false } }) x) matches .error _) == some true
 -- the micro sign and the Greek mu read alike; parentheses around the amount alone; `5 1/m` with spaces as groups
-#guard ["5 μm", "5 µm"].all fun t => match decode siC t with | .ok ⟨_, x⟩ => x.value == 1 / 200000 | _ => false
+#guard ["5 μm", "5 µm"].all fun t => match decode siC t with | .ok ⟨_, _, x⟩ => x.value == 1 / 200000 | _ => false
 #guard ["(5) m", "(5 m)"].all fun t =>
-  match decode (mk SI.vocabulary { negative := .parentheses }) t with | .ok ⟨_, x⟩ => x.value == -5 | _ => false
+  match decode (mk SI.vocabulary { negative := .parentheses }) t with | .ok ⟨_, _, x⟩ => x.value == -5 | _ => false
 #guard (decode (mk SI.vocabulary Notation.fr) "5 1/m") matches .error _
 #guard (decode (mk SI.vocabulary { Notation.fr with read := Reading.strict }) "5 1/m") matches .error _
 
@@ -428,13 +428,13 @@ def metres (e : Int) : Quantity ((Dimension.parse "m").getD Dimension.one) :=
 
 -- a compact unit is the compact unit of the amount written, rounded (999.6 m to no decimals is 1 km)
 def compactWhole := mk SI.vocabulary { unit := .compact, precision := some { scale := some 0, mode := .halfEven } }
-def rewrite (t : String) : Option String := ((decode siC t).mapError toString >>= fun ⟨_, x⟩ => (encode compactWhole x).mapError toString).toOption
+def rewrite (t : String) : Option String := ((decode siC t).mapError toString >>= fun ⟨_, _, x⟩ => (encode compactWhole x).mapError toString).toOption
 #guard rewrite "999.6 m" == some "1 km"
 #guard rewrite "999.4 m" == some "999 m"
 #guard rewrite "0.4 nm" == some "0 m"
 #guard ["999.6 m", "0.4 nm", "999.5 km", "1.5 mm", "-999.7 mm"].all fun t =>
-  match (decode siC t).mapError toString >>= fun ⟨_, x⟩ => (encode compactWhole x).mapError toString with
-  | .ok w => ((decode compactWhole w).mapError toString >>= fun ⟨_, y⟩ => (encode compactWhole y).mapError toString).toOption == some w
+  match (decode siC t).mapError toString >>= fun ⟨_, _, x⟩ => (encode compactWhole x).mapError toString with
+  | .ok w => ((decode compactWhole w).mapError toString >>= fun ⟨_, _, y⟩ => (encode compactWhole y).mapError toString).toOption == some w
   | .error _ => false
 
 -- base names with invisible characters or Unicode spaces are no names; huge units refused at once

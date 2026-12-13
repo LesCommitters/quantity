@@ -6,14 +6,16 @@ it offers and [CONTRIBUTING.md](CONTRIBUTING.md) for the details below.
 
 ## Commands
 
-- `lake build`: the library, its proofs, and its `#guard` tests (`Quantity/*Tests.lean`, imported by `Quantity.lean`).
-- `lake exe spec`: the vendored suite (`tools/spec/data`, pinned in `pin.json`). `--op <name>` runs one operation,
-  `--report <file>` writes the disagreements.
-- `tools/fuzz/run.sh 1`: property-based fuzzing of the codecs.
+The checks are in [CONTRIBUTING.md](CONTRIBUTING.md). The fast loop, while editing:
+
+- `lake env lean Quantity/<Module>Tests.lean` checks one file against the built library, in seconds; `lake build`
+  rebuilds everything (minutes from cold).
+- `lake exe spec --op <name>` runs one operation of the suite; `--report <file>` writes each disagreement.
+- `#print axioms <theorem>` shows what a proof rests on: only `propext`, `Classical.choice`, `Quot.sound`.
 
 ## Done means
 
-- `lake build` passes, with no `sorry`, no `native_decide`, no new axiom.
+- `lake build` passes, with no `sorry` and no `native_decide`; `#print axioms` names only the three standard ones.
 - `lake exe spec` exits 0: 0 disagreements, and nothing skipped but the cases the specification marks with `requires`
   a capability Lean's host lacks (today `unbounded-duration`).
 - The fuzz run passes. A new branch has a `#guard` test or a proof.
@@ -35,6 +37,9 @@ it offers and [CONTRIBUTING.md](CONTRIBUTING.md) for the details below.
 - `at`, `until` and `meta` are keywords: never field or variable names.
 - The library lives in `namespace Quantity` and quantities in `Quantity.Quantity`: `open Quantity Quantity` reaches both.
 - A proof over `Rat` positivity wants `by grind`, not `by decide`.
+- Kinds are a type index, `Quantity k κ`: an operation of one kind takes `{κ}` and keeps it in its result type; a
+  product or quotient returns `Quantity _` (no kind). Never add a run-time kind check: two kinds must not compile, and
+  kinds read at run time go through `AnyKind.join`.
 
 ## Where things live
 
