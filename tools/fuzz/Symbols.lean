@@ -62,7 +62,7 @@ def main (args : List String) : IO Unit := do
             match encode c x with
             | .error _ => pure ()
             | .ok t =>
-              let back : Option (Dimension × Rat) := (decode c t).toOption.map fun (q : (Σ k, Quantity k)) => (q.1, q.2.value)
+              let back : Option (Dimension × Rat) := (decode c t).toOption.map fun (q : Quantity.Decoded) => (q.1, q.2.2.value)
               if back != some (u.dimension, x.value) then
                 fails := fails + 1
                 if fails ≤ 12 then

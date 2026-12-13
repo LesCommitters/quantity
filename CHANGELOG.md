@@ -7,6 +7,15 @@ agrees with the whole suite.
 
 ### Breaking changes, and how to migrate
 
+- **Kinds are in the type** (VIM 1.2). `Quantity k` becomes `Quantity k κ`, `κ : Option String` defaulting to `none`:
+  quantities of two kinds no longer add, subtract, compare, round or allocate together, which does not compile, where
+  `+` used to keep the left operand's kind. The `kind` field, `withKind`, `joinKind` and `kindsAgree` are gone:
+  `q.asKind "net"` makes a quantity of a kind, `q.forget` drops it, a quantity of no kind takes the other's (a
+  coercion), `q.kind` reads it. Products and quotients have no kind.
+- **Reading returns the kind**: `decode` gives `Decoded` (`Σ k, Σ κ, Quantity k κ`): match `⟨_, _, x⟩` where it was
+  `⟨_, x⟩`. `decodeAs` gives `AnyKind k`. Quantities read at run time meet through `AnyKind.join`, `none` for two
+  kinds.
+
 - **Writing depends on the value alone** (quantity-spec D78). `UnitChoice.asIs` is gone; the default unit is `.base`.
   To write in a chosen unit, prefer it: `unit := .preferred [("m", ["km"])]`.
 - **Preferred units are ladders**: `.preferred [("m", ["km", "m", "mm"])]` writes each value in the largest unit

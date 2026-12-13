@@ -11,6 +11,7 @@ import Quantity.Quantity
 import Quantity.QuantityTests
 import Quantity.Share
 import Quantity.ShareTests
+import Quantity.KindTests
 import Quantity.Point
 import Quantity.Vocabulary
 import Quantity.SI

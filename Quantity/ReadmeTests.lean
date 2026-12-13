@@ -15,9 +15,14 @@ def run : Quantity SI.length := make 100 ft
 def eur : Dimension := Dimension.base "EUR"
 def EUR : QUnit eur := ⟨QUnit'.base eur, rfl⟩
 def cent : QUnit eur := ⟨QUnit'.decimal eur (-2), rfl⟩
+def net (a : Decimal) : Quantity eur (some "net") := (make a EUR).asKind "net"
+def gross (a : Decimal) : Quantity eur (some "gross") := (make a EUR).asKind "gross"
+#guard toString (net 1200 + net 300).amount == "1500"
+#guard (net 1200 + make 50 EUR).kind == some "net"
+#check_failure net 1200 + gross 1
 #guard ((allocate (make 100 EUR) [1, 1, 1] (make 1 cent)).map (·.map (toString ·.amount))).toOption
   == some ["33.34", "33.33", "33.33"]
-example {x quantum : Quantity k} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
+example {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
     (ps.map value).sum = x.value := allocate_sum h
 
 def money : Except String Codec := do
@@ -26,7 +31,7 @@ def money : Except String Codec := do
 
 def reformat (t : String) : Except String String := do
   let c ← money
-  let ⟨_, x⟩ ← (decode c t).mapError (·.name)
+  let ⟨_, _, x⟩ ← (decode c t).mapError (·.name)
   (encode c x).mapError (·.name)
 
 #guard (reformat "1,234.5 €").toOption == some "1,234.50 €"

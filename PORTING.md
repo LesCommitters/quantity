@@ -48,7 +48,8 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
   errors). In Lean the index is a value: `Quantity (k : Kind)`, with `sum : Quantity k → Quantity k → Quantity k`
   and `multiply : Quantity a → Quantity b → Quantity (a.mul b)`. `exp_mul`, `mul_comm` and the other proved laws
   make the indices meet (`€/seat × seat = €` is `Kind.mul_div_cancel`).
-- **Runtime dimensions.** `decode` returns `Σ k, Quantity k`; `refine` is a decidable check (`DecidableEq Kind`).
+- **Runtime dimensions and kinds.** `decode` returns `Decoded` (`Σ k, Σ κ, Quantity k κ`); `refine` is a decidable
+  check (`DecidableEq Kind`), and `AnyKind.join` brings quantities of run-time kinds into one kind, or refuses two.
 - **Never throw** becomes total functions: `Option` or `Except` where TypeScript returns `Option` or `Result`.
   Literal checks become `decide` side conditions or subtypes (`{n // validName n}`).
 - **Amounts** are `Decimal`s: a rational with a proof that it is `m / 10^n` (TypeScript: safe-integer `number`, or
@@ -141,7 +142,7 @@ Lean-only features, to keep (and possibly offer back to Effect), are in section 
 | Refine to a dimension | `refine` | ✅ | `Some.refine`, `decodeAs` |
 | Read from text | `decode`, `decodeUnsafe` | ✅ | `decode : Codec → String → Except ReadReason (Σ k, Quantity k)` |
 | Quantity error with message and input | `QuantityError`, `isQuantityError` | ✅ | `ReadReason` (the flag a parse needs, or what the text lacks), `WriteReason`, `Undefined`; `.name` is the specification's text |
-| Kinds of quantity: joined by sums, kept by conversions and roundings, dropped by products (VIM 1.2) | `QuantityKind.ts` | ✅ | `Quantity.kind`, `joinKind`, `withKind`; `Vocabulary.withKinds`, `kindOf?` |
+| Kinds of quantity: joined by sums, kept by conversions and roundings, dropped by products (VIM 1.2) | `QuantityKind.ts` | ✅ | In the type, `Quantity k κ`: two kinds do not compile together; `asKind`, `forget`, the `CoeTail` adopting a quantity of no kind; `AnyKind.join` for kinds read at run time; `Vocabulary.withKinds`, `kindOf?` |
 | Decoded type (dimension unknown until refined) | `Decoded` | ✅ | `Some := Σ k, Quantity k` |
 | Equal values denote equal quantities across units | `Equal` | ✅ | `equiv` (value equality), `BEq`, `beq_iff` |
 

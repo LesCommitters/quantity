@@ -47,8 +47,8 @@ def main (args : List String) : IO Unit := do
         | .error _ => pure ()
         | .ok t =>
           -- what the encoder means: the value it wrote (rounded by its precision)
-          let wrote : Option Rat := (decode ce t).toOption.map fun (q : Σ k, Quantity k) => q.2.value
-          let read : Option Rat := (p.decode t).toOption.map fun (q : Σ k, Quantity k) => q.2.value
+          let wrote : Option Rat := (decode ce t).toOption.map fun (q : Quantity.Decoded) => q.2.2.value
+          let read : Option Rat := (p.decode t).toOption.map fun (q : Quantity.Decoded) => q.2.2.value
           if read != wrote then
             fails := fails + 1
             if fails ≤ 6 then IO.println s!"FAIL text={repr t} encoder reads {wrote} decoder reads {read} enc.fractions={ne.fractions} dec.read.fractions={nd.read.fractions} dec.fractions={nd.fractions} dec.prec={nd.precision.bind (·.scale)} enc.prec={ne.precision.bind (·.scale)}"

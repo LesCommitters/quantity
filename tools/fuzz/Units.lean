@@ -73,7 +73,7 @@ def main (args : List String) : IO Unit := do
           | .error _ => pure ()
           | .ok t =>
             written := written + 1
-            let back : Option (Dimension × Rat) := (decode c t).toOption.map fun (q : (Σ k, Quantity k)) => (q.1, q.2.value)
+            let back : Option (Dimension × Rat) := (decode c t).toOption.map fun (q : Quantity.Decoded) => (q.1, q.2.2.value)
             if back != some (u.dimension, x.value) then
               fails := fails + 1
               if fails ≤ 10 then
