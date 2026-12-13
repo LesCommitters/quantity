@@ -30,6 +30,12 @@ def plain : Quantity dose := make 5 u
 -- a product or a quotient has no kind; crossing kinds is explicit
 #guard (mul gy sv).kind == none
 #guard ((gy.forget.asKind "dose equivalent") + sv).value == 3
+-- no relabelling: the constructor is private, so a kind changes only by `forget` then `asKind`
+#check_failure (⟨gy.unit, gy.amount, gy.dimension_eq⟩ : Quantity dose (some "dose equivalent"))
+#check_failure (Quantity.mk gy.unit gy.amount gy.dimension_eq : Quantity dose (some "dose equivalent"))
+-- `map` extends without changing the kind
+#guard (gy.map (·.timesInt 3)).value == 3 && (gy.map (·.timesInt 3)).kind == some "absorbed dose"
+#guard (Quantity.map₂ (· + ·) gy (make 4 u)).value == 5
 -- quantities of run-time kinds meet through the gateway: two kinds named, none
 #guard (AnyKind.join [⟨_, gy⟩, ⟨_, gy⟩]).isSome
 #guard (AnyKind.join [⟨_, plain⟩, ⟨_, gy⟩]).map (·.1) == some (some "absorbed dose")

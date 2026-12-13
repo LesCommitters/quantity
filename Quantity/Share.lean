@@ -88,7 +88,7 @@ quantum is positive, `inexact` for a rounding `unnecessary` that would change it
 def roundValue (v : Rat) (quantum : Quantity k κ) (mode : RoundingMode) : Outcome (Quantity k κ) :=
   if quantum.value ≤ 0 then .error .outOfDomain else
   if mode = .unnecessary ∧ (v / quantum.value).den ≠ 1 then .error .inexact else
-  .ok ⟨quantum.unit, quantum.amount * Decimal.ofInt (roundRat (v / quantum.value) mode), quantum.dimension_eq⟩
+  .ok (quantum.timesDecimal (Decimal.ofInt (roundRat (v / quantum.value) mode)))
 
 /-- **A conversion rounded to a quantum** (quantity-spec D84): the multiple of the quantum the mode chooses. -/
 def convertRoundedTo (x quantum : Quantity k κ) (mode : RoundingMode) : Outcome (Quantity k κ) :=
@@ -224,9 +224,11 @@ def decompose (x : Quantity k κ) : List (QUnit k) → Outcome (List (Quantity k
       let part : Quantity k κ := (make (Decimal.ofInt n) u).adopt
       let rest : Quantity k κ := ofValue c.1 (x.value - n * u.1.factor) (by
         rw [Rat.sub_eq_add_neg]
-        refine isDecimal_add_in (common_in x (make 1 u)).1 (isDecimal_neg_in ?_)
-        have := int_mul_in n (common_in x (make 1 u)).2
-        simp only [value_make, Decimal.val_ofInt] at this
+        have hc := common_in x (make 1 u)
+        rw [qunit_make] at hc
+        refine isDecimal_add_in hc.1 (isDecimal_neg_in ?_)
+        have := int_mul_in n hc.2
+        simp only [value_make] at this
         have e : ((1 : Decimal).val) = 1 := rfl
         rw [e, Rat.one_mul] at this; exact this)
       (decompose rest (v :: us)).map (part :: ·)
@@ -636,7 +638,7 @@ theorem productAll_value (xs : List Some) : (productAll xs).value = (xs.map Some
     | cons a l ih =>
       intro acc r h; simp only [List.foldl_cons, List.map_cons]
       apply ih; simp only [Some.value, value_mul]; rw [← h]; rfl
-  apply this; show (((1 : Nat) : Int) : Rat) * (1 : Rat) = 1; simp
+  apply this; simp only [Some.value, value_make]; show (((1 : Nat) : Int) : Rat) * (1 : Rat) = 1; simp
 
 /-- Adds a quantity into the total of its dimension, or appends it. -/
 def addInto : List Some → Some → List Some
@@ -687,7 +689,7 @@ def defineUnit (q : Quantity k κ) : Outcome (QUnit k) :=
 
 theorem defineUnit_value {q : Quantity k κ} {u} (h : defineUnit q = .ok u) : (make 1 u).value = q.value := by
   unfold defineUnit at h; split at h
-  · simp only [Except.ok.injEq] at h; subst h; show (1 : Decimal).val * q.value = q.value
+  · simp only [Except.ok.injEq] at h; subst h; rw [value_make]; show (1 : Decimal).val * q.value = q.value
     show ((1 : Int) : Rat) * q.value = q.value; simp
   · simp at h
 
@@ -738,7 +740,7 @@ def normalOf (k : Dimension) (v : Rat) : Quantity k κ :=
     obtain ⟨e, -⟩ := strip25_spec v.den
     have : q ≠ 0 := by intro h0; simp only [q] at h0; rw [h0, Nat.mul_zero] at e; exact Nat.ne_of_gt v.den_pos e
     exact_mod_cast Nat.pos_of_ne_zero this
-  ⟨⟨k, (q : Rat)⁻¹, Rat.inv_pos.2 hq⟩, ⟨v * q, isDecimal_mul_rest v⟩, rfl⟩
+  (make ⟨v * q, isDecimal_mul_rest v⟩ ⟨⟨k, (q : Rat)⁻¹, Rat.inv_pos.2 hq⟩, rfl⟩).adopt
 
 /-- **The normal form**: one quantity per value. -/
 def normalize (x : Quantity k κ) : Quantity k κ := (normalOf k x.value)
@@ -748,6 +750,7 @@ theorem normalOf_value (k : Dimension) (v : Rat) : (normalOf k v : Quantity k κ
     obtain ⟨e, -⟩ := strip25_spec v.den
     intro h0; have : (strip25 v.den).2.2 = 0 := by exact_mod_cast h0
     rw [this, Nat.mul_zero] at e; exact Nat.ne_of_gt v.den_pos e
+  simp only [normalOf, value_adopt, value_make]
   show v * ((strip25 v.den).2.2 : Rat) * ((strip25 v.den).2.2 : Rat)⁻¹ = v
   generalize ((strip25 v.den).2.2 : Rat) = q at this ⊢
   grind
