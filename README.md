@@ -83,7 +83,7 @@ theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : a
 [[require]]
 name = "quantity"
 git = "https://github.com/LesCommitters/quantity"
-rev = "v0.1.0"
+rev = "v0.2.0"
 ```
 
 ```lean
