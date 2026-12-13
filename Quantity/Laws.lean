@@ -98,6 +98,7 @@ dimensions (a graded morphism). -/
 theorem valueMul {a b : Dimension} (x : Quantity a) (y : Quantity b) :
     (Quantity.mul x y).value = x.value * y.value ∧ (Quantity.mul x y).unit.dimension = a * b := by
   refine ⟨Quantity.value_mul x y, ?_⟩
+  rw [Quantity.mul, Quantity.make_unit]
   show (x.unit.mul y.unit).dimension = a.mul b
   simp only [QUnit'.mul, x.dimension_eq, y.dimension_eq]
 

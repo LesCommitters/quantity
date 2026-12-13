@@ -39,7 +39,8 @@ The checks are in [CONTRIBUTING.md](CONTRIBUTING.md). The fast loop, while editi
 - A proof over `Rat` positivity wants `by grind`, not `by decide`.
 - Kinds are a type index, `Quantity k κ`: an operation of one kind takes `{κ}` and keeps it in its result type; a
   product or quotient returns `Quantity _` (no kind). Never add a run-time kind check: two kinds must not compile, and
-  kinds read at run time go through `AnyKind.join`.
+  kinds read at run time go through `AnyKind.join`. The constructor is private: build with `make`, `adopt`, `map`,
+  and prove with their `@[simp]` lemmas (`make_unit`, `adopt_amount`, ...), not by unfolding them.
 
 ## Where things live
 

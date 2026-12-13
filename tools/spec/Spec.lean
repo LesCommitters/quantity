@@ -681,7 +681,7 @@ def pointOf (env : Env) (sc : Scale kelvin) (t : String) : Run (Point kelvin) :=
   let ⟨k, _, x⟩ ← readArg env s!"{amount} K"
   if k != kelvin then early "malformed"
   have h := Rat.mul_pos sc.unit.1.pos x.unit.pos
-  value (Point.ofOffset? sc ⟨⟨kelvin, sc.unit.1.factor * x.unit.factor, h⟩, x.amount, rfl⟩)
+  value (Point.ofOffset? sc (Quantity.make x.amount ⟨⟨kelvin, sc.unit.1.factor * x.unit.factor, h⟩, rfl⟩))
 
 def termOf (env : Env) : Json → Run Term
   | .str t => match pointSymbol env t with

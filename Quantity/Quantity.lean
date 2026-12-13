@@ -87,8 +87,13 @@ def QUnit'.times (u : QUnit') (f : {f : Rat // 0 < f}) : QUnit' := ⟨u.dimensio
 /-- **A quantity**: an exact decimal amount in a unit of dimension `k`, of the kind `κ` when it names one (VIM 1.2:
 an absorbed dose and a dose equivalent are both `J/kg`, a torque and an energy both `N·m`). The kind is in the type:
 two kinds do not add, subtract, compare or round together (that does not compile), one of no kind takes the other's
-(`adopt`, a coercion), a product or a quotient has none. Not part of the value, and nothing at run time. -/
+(`adopt`, a coercion), a product or a quotient has none. Not part of the value, and nothing at run time.
+
+The constructor is private: a quantity is made by `make` (of no kind), given a kind by `asKind` or by adoption, and
+changed by the operations, which keep its kind, or by `map`, which cannot change it. Crossing from one kind to another
+is `forget`, then `asKind`, never a relabelling. -/
 structure Quantity (k : Dimension) (κ : Option String := none) where
+  private mk ::
   unit : QUnit'
   amount : Decimal
   dimension_eq : unit.dimension = k
@@ -101,9 +106,30 @@ variable {k a b : Dimension} {κ κ' κ₁ κ₂ : Option String}
 def value (q : Quantity k κ) : Rat := q.amount.val * q.unit.factor
 
 /-- A quantity of an amount in a unit. -/
-def make (amount : Decimal) (u : QUnit k) : Quantity k := ⟨u.1, amount, u.2⟩
+@[no_expose] def make (amount : Decimal) (u : QUnit k) : Quantity k := ⟨u.1, amount, u.2⟩
 
-@[simp] theorem value_make (d : Decimal) (u : QUnit k) : (make d u).value = d.val * u.1.factor := rfl
+@[simp] theorem make_unit (d : Decimal) (u : QUnit k) : (make d u).unit = u.1 := by unfold make; rfl
+@[simp] theorem make_amount (d : Decimal) (u : QUnit k) : (make d u).amount = d := by unfold make; rfl
+
+@[simp] theorem value_make (d : Decimal) (u : QUnit k) : (make d u).value = d.val * u.1.factor := by unfold make; rfl
+
+/-- **A quantity of no kind as one of any kind** (VIM 1.2: one of no kind takes the other's); the coercion below. -/
+@[no_expose] def adopt (q : Quantity k) : Quantity k κ := ⟨q.unit, q.amount, q.dimension_eq⟩
+
+@[simp] theorem adopt_unit (q : Quantity k) : (q.adopt : Quantity k κ).unit = q.unit := by unfold adopt; rfl
+@[simp] theorem adopt_amount (q : Quantity k) : (q.adopt : Quantity k κ).amount = q.amount := by unfold adopt; rfl
+
+@[simp] theorem value_adopt (q : Quantity k) : (q.adopt : Quantity k κ).value = q.value := by unfold adopt; rfl
+
+/-- **Drops the kind**: the same value, of no kind. Crossing from one kind to another is explicit: `forget`, then
+`asKind`. -/
+@[no_expose] def forget (q : Quantity k κ) : Quantity k := ⟨q.unit, q.amount, q.dimension_eq⟩
+
+@[simp] theorem forget_unit (q : Quantity k κ) : q.forget.unit = q.unit := by unfold forget; rfl
+@[simp] theorem forget_amount (q : Quantity k κ) : q.forget.amount = q.amount := by unfold forget; rfl
+
+@[simp] theorem value_forget (q : Quantity k κ) : q.forget.value = q.value := by unfold forget; rfl
+
 
 /-- **The range of an amount's power of ten** a quantity is made with: past it, `make?` refuses (`outOfRange`), as a
 value of a million digits is not computed with in useful time. -/
@@ -116,22 +142,24 @@ def make? (m : Int) (e : Int) (u : QUnit k) : Outcome (Quantity k) :=
 /-- The unit of a quantity, its dimension in the type. -/
 def qunit (q : Quantity k κ) : QUnit k := ⟨q.unit, q.dimension_eq⟩
 
+@[simp] theorem qunit_val (q : Quantity k κ) : q.qunit.1 = q.unit := rfl
+@[simp] theorem qunit_make (d : Decimal) (u : QUnit k) : (make d u).qunit = u := by unfold make; rfl
+
 /-- **A quantity of a value in a unit**, when the value has a decimal amount there (proved by `h`). -/
-def ofValue (u : QUnit k) (v : Rat) (h : IsDecimal (v / u.1.factor)) : Quantity k κ := ⟨u.1, ⟨_, h⟩, u.2⟩
+def ofValue (u : QUnit k) (v : Rat) (h : IsDecimal (v / u.1.factor)) : Quantity k κ := (make ⟨_, h⟩ u).adopt
 
 /-- The kind of a quantity: the one its type names, `none` for no kind. -/
 def kind (_ : Quantity k κ) : Option String := κ
 
-/-- **A quantity of no kind as one of any kind** (VIM 1.2: one of no kind takes the other's); the coercion below. -/
-def adopt (q : Quantity k) : Quantity k κ := ⟨q.unit, q.amount, q.dimension_eq⟩
+/-- **Changes a quantity, keeping its kind**: `f` works on the quantity of no kind, and the result is given back the
+kind `κ`. The extension point for an operation of one kind the library lacks: it cannot change a kind. -/
+def map (f : Quantity k → Quantity k) (q : Quantity k κ) : Quantity k κ :=
+  (f q.forget).adopt
 
-@[simp] theorem value_adopt (q : Quantity k) : (q.adopt : Quantity k κ).value = q.value := rfl
-
-/-- **Drops the kind**: the same value, of no kind. Crossing from one kind to another is explicit: `forget`, then
-`asKind`. -/
-def forget (q : Quantity k κ) : Quantity k := ⟨q.unit, q.amount, q.dimension_eq⟩
-
-@[simp] theorem value_forget (q : Quantity k κ) : q.forget.value = q.value := rfl
+/-- **Combines two quantities of one kind, keeping it**: `map` for two operands, both of the kind `κ` (one of no kind
+adopts it). -/
+def map₂ (f : Quantity k → Quantity k → Quantity k) (x y : Quantity k κ) : Quantity k κ :=
+  (f x.forget y.forget).adopt
 
 /-- **A quantity of no kind as one of the kind `s`**: `(make 1 Gy').asKind "absorbed dose"`. -/
 def asKind (q : Quantity k) (s : String) : Quantity k (some s) := q.adopt
@@ -148,14 +176,14 @@ abbrev AnyKind (k : Dimension) := Σ κ : Option String, Quantity k κ
 kind. -/
 def AnyKind.join (xs : List (AnyKind k)) : Option (Σ κ : Option String, List (Quantity k κ)) :=
   match xs.filterMap (·.1) with
-  | [] => some ⟨none, xs.map fun ⟨_, q⟩ => ⟨q.unit, q.amount, q.dimension_eq⟩⟩
-  | s :: rest => if rest.all (· == s) then some ⟨some s, xs.map fun ⟨_, q⟩ => ⟨q.unit, q.amount, q.dimension_eq⟩⟩
+  | [] => some ⟨none, xs.map fun ⟨_, q⟩ => q.forget.adopt⟩
+  | s :: rest => if rest.all (· == s) then some ⟨some s, xs.map fun ⟨_, q⟩ => q.forget.adopt⟩
     else none
 
 
 @[simp] theorem value_ofValue (u : QUnit k) (v : Rat) (h) : (ofValue u v h : Quantity k κ).value = v := by
   have := Rat.ne_of_gt u.1.pos
-  simp only [ofValue, value]; grind
+  simp only [ofValue, make_unit, make_amount, adopt_unit, adopt_amount, forget_unit, forget_amount, qunit, value]; grind
 
 /-- An amount times a decimal factor ratio is a decimal. -/
 theorem isDecimal_in (q : Quantity k κ) (u : QUnit k) (h : IsDecimal (q.unit.factor / u.1.factor)) :
@@ -380,13 +408,13 @@ theorem isDecimal_neg_in {x f : Rat} (hx : IsDecimal (x / f)) : IsDecimal (-x / 
 /-- **Sum**, exact, in the common unit. -/
 def add (x y : Quantity k κ) : Quantity k κ :=
   -- one unit (the usual case): the amounts added, no rational arithmetic on values
-  if x.unit = y.unit then ⟨x.unit, x.amount + y.amount, x.dimension_eq⟩ else
+  if x.unit = y.unit then (make (x.amount + y.amount) x.qunit).adopt else
   (ofValue (common x.qunit y.qunit).1 (x.value + y.value) (isDecimal_add_in (common_in x y).1 (common_in x y).2))
 
-def neg (x : Quantity k κ) : Quantity k κ := ⟨x.unit, -x.amount, x.dimension_eq⟩
+def neg (x : Quantity k κ) : Quantity k κ := (make (-x.amount) x.qunit).adopt
 /-- **Difference**, exact, in the common unit. -/
 def sub (x y : Quantity k κ) : Quantity k κ :=
-  if x.unit = y.unit then ⟨x.unit, x.amount - y.amount, x.dimension_eq⟩ else
+  if x.unit = y.unit then (make (x.amount - y.amount) x.qunit).adopt else
   (ofValue (common x.qunit y.qunit).1 (x.value - y.value) (by
     rw [Rat.sub_eq_add_neg]; exact isDecimal_add_in (common_in x y).1 (isDecimal_neg_in (common_in x y).2)))
 
@@ -397,14 +425,14 @@ instance : Sub (Quantity k κ) := ⟨sub⟩
 @[simp] theorem value_add (x y : Quantity k κ) : (x + y).value = x.value + y.value := by
   show (add x y).value = _
   unfold add; split
-  · rename_i h; simp only [value, Decimal.val_add, h]; grind
+  · rename_i h; simp only [value, make_unit, make_amount, adopt_unit, adopt_amount, forget_unit, forget_amount, qunit, Decimal.val_add, h]; grind
   · exact value_ofValue ..
 @[simp] theorem value_neg (x : Quantity k κ) : (-x).value = -x.value := by
   show (-x.amount).val * x.unit.factor = -(x.amount.val * x.unit.factor); simp; grind
 @[simp] theorem value_sub (x y : Quantity k κ) : (x - y).value = x.value - y.value := by
   show (sub x y).value = _
   unfold sub; split
-  · rename_i h; simp only [value, Decimal.val_sub, h]; grind
+  · rename_i h; simp only [value, make_unit, make_amount, adopt_unit, adopt_amount, forget_unit, forget_amount, qunit, Decimal.val_sub, h]; grind
   · exact value_ofValue ..
 
 /-- **The sum's laws**, up to equivalence (units may differ): commutative, associative, with zero and opposites. -/
@@ -442,10 +470,10 @@ theorem value_abs (x : Quantity k κ) : (abs x).value = Rat.abs x.value := by
 
 /-- **Product**: dimensions multiply, units multiply, exact. -/
 def mul (x : Quantity a κ₁) (y : Quantity b κ₂) : Quantity (a.mul b) :=
-  ⟨x.unit.mul y.unit, x.amount * y.amount, by simp [QUnit'.mul, x.dimension_eq, y.dimension_eq]⟩
+  make (x.amount * y.amount) ⟨x.unit.mul y.unit, by simp [QUnit'.mul, x.dimension_eq, y.dimension_eq]⟩
 
 @[simp] theorem value_mul (x : Quantity a κ₁) (y : Quantity b κ₂) : (mul x y).value = x.value * y.value := by
-  simp only [mul, value, QUnit'.mul, Decimal.val_mul]; grind
+  simp only [mul, make_unit, make_amount, adopt_unit, adopt_amount, forget_unit, forget_amount, qunit, value, QUnit'.mul, Decimal.val_mul]; grind
 
 /-- **Exact quotient**: dimensions divide, units divide, and the quotient of the amounts is split by `split` into a decimal
 amount and a factor of the unit, from its value alone: `1 km ÷ 4 h` is `0.25 km/h`, `1 km ÷ 3 min` is `1 km/min×1/3`
@@ -453,8 +481,8 @@ amount and a factor of the unit, from its value alone: `1 km ÷ 4 h` is `0.25 km
 def divide (x : Quantity a κ₁) (y : Quantity b κ₂) : Outcome (Quantity (a.div b)) :=
   if y.amount.val = 0 then .error .divisionByZero else
   let s := split (x.amount.val / y.amount.val)
-  .ok ⟨(x.unit.div y.unit).times s.2, s.1,
-    by simp [QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv, Dimension.div, x.dimension_eq, y.dimension_eq]⟩
+  .ok (make s.1 ⟨(x.unit.div y.unit).times s.2,
+    by simp [QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv, Dimension.div, x.dimension_eq, y.dimension_eq]⟩)
 
 theorem value_zero_iff (y : Quantity b κ₂) : y.value = 0 ↔ y.amount.val = 0 := by
   have hf := Rat.ne_of_gt y.unit.pos
@@ -471,7 +499,7 @@ theorem divide_value {x : Quantity a κ₁} {y : Quantity b κ₂} {r} (h : divi
     simp only [Except.ok.injEq] at h; subst h
     have hs := split_val (x.amount.val / y.amount.val)
     have := Rat.ne_of_gt y.unit.pos
-    simp only [value, QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv]
+    simp only [value, make_unit, make_amount, adopt_unit, adopt_amount, forget_unit, forget_amount, qunit, QUnit'.times, QUnit'.div, QUnit'.mul, QUnit'.inv]
     generalize split (x.amount.val / y.amount.val) = p at *
     obtain ⟨d, f⟩ := p
     simp only at hs ⊢
@@ -567,9 +595,9 @@ theorem pow_outOfRange_iff {x : Quantity k κ} {n : Int} :
 /-! ## Factors -/
 
 /-- Times an integer. -/
-def timesInt (x : Quantity k κ) (n : Int) : Quantity k κ := ⟨x.unit, x.amount * Decimal.ofInt n, x.dimension_eq⟩
+def timesInt (x : Quantity k κ) (n : Int) : Quantity k κ := (make (x.amount * Decimal.ofInt n) x.qunit).adopt
 /-- Times a decimal. -/
-def timesDecimal (x : Quantity k κ) (d : Decimal) : Quantity k κ := ⟨x.unit, x.amount * d, x.dimension_eq⟩
+def timesDecimal (x : Quantity k κ) (d : Decimal) : Quantity k κ := (make (x.amount * d) x.qunit).adopt
 
 @[simp] theorem value_timesDecimal (x : Quantity k κ) (d : Decimal) : (x.timesDecimal d).value = x.value * d.val := by
   simp [timesDecimal, value]; grind

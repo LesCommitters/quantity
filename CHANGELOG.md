@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes, and how to migrate
+
+- **No relabelling of a kind**: `Quantity`'s constructor is private, so `⟨unit, amount, h⟩` no longer builds a
+  quantity of any kind. Make one with `make` (of no kind), give it a kind with `asKind` or by adoption, and change it
+  with the operations or `map`. A kind changes only by `forget`, then `asKind`.
+
+### Added
+
+- `Quantity.map` and `Quantity.map₂`: an operation of one kind the library lacks, written on quantities of no kind; the
+  result keeps the operands' kind, which they cannot change.
+- `make_unit`, `make_amount`, `adopt_unit`, `adopt_amount`, `forget_unit`, `forget_amount`, `qunit_make` (`@[simp]`).
+
 ## 0.1.0
 
 The first tagged release. The library reads, writes and computes as quantity-spec 0.11.1 states (its own profile, quantity-lean: every operation of effect-quantity 0.7.0), and
