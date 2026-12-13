@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
-The library reads, writes and computes as quantity-spec 0.11.0 states (its own profile, quantity-lean: every operation of effect-quantity 0.7.0), and
+The first tagged release. The library reads, writes and computes as quantity-spec 0.11.1 states (its own profile, quantity-lean: every operation of effect-quantity 0.7.0), and
 agrees with the whole suite.
 
 ### Breaking changes, and how to migrate
