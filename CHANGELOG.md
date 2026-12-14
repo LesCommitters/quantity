@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+Still agrees with the whole of quantity-spec 0.11.1 (profile quantity-lean). A kind can no longer be relabelled.
 
 ### Breaking changes, and how to migrate
 
