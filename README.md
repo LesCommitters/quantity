@@ -20,9 +20,10 @@ suite holds it to the same specification as its TypeScript sibling,
   equivalent, or a net and a gross price. `Quantity k κ` carries its kind `κ`: two kinds do not add, compare or round
   together (that does not compile), a quantity of no kind takes the other's, and a value is written in a text of its
   own kind.
-- **Held to a specification.** It agrees with every case of the
-  [quantity-spec](https://github.com/LesCommitters/quantity-spec) conformance suite that Lean can express: arithmetic,
-  rounding, allocation, temperatures, kinds, and text read and written under every notation.
+- **Held to a public specification.** The tests run [quantity-spec](https://github.com/LesCommitters/quantity-spec),
+  an open conformance suite of over 100,000 cases derived from the mathematics and physics of quantities (arithmetic,
+  rounding, allocation, temperatures, kinds, and text read and written under every notation), and agree with every
+  one. The single exception is a case whose input is an unbounded duration, which Lean's `Std.Time` cannot hold.
 
 ## A first look
 
