@@ -32,7 +32,6 @@ theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : a
     (ps.map value).sum = x.value
 ```
 
-
 ## Use
 
 Add it to your `lakefile.toml`, then run `lake update`:
@@ -51,8 +50,8 @@ open Quantity
 
 ## Why Quantity
 
-- **Exact.** An amount is an exact decimal, and a unit is a dimension times an exact rational factor: `ft` is
-  `0.3048 m`, `°F` is `5/9 K`. Nothing rounds implicitly: every rounding names its scale and mode.
+- **Exact.** An amount is an exact decimal, and a unit is a dimension times an exact rational factor: a foot is
+  `0.3048 m`, a degree Fahrenheit `5/9 K`. Nothing rounds implicitly: every rounding names its scale and mode.
 - **Dimensions in the type.** `Quantity k` carries its dimension `k`. Metres and seconds do not add, and a product's
   dimension is the product of the dimensions.
 - **Partial operations say why.** An operation with no result returns `Outcome`: a value, or the reason there is none
