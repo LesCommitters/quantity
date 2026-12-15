@@ -20,6 +20,8 @@ def gross (a : Decimal) : Quantity eur (some "gross") := (make a EUR).asKind "gr
 #guard toString (net 1200 + net 300).amount == "1500"
 #guard (net 1200 + make 50 EUR).kind == some "net"
 #check_failure net 1200 + gross 1
+#check_failure make 3 SI.m + make 2 SI.s
+#check_failure make 3 SI.m + make 2 EUR
 #guard ((allocate (make 100 EUR) [1, 1, 1] (make 1 cent)).map (·.map (toString ·.amount))).toOption
   == some ["33.34", "33.33", "33.33"]
 example {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :

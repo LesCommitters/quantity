@@ -9,17 +9,29 @@ needs only Lean core and no Mathlib.
 
 ```lean
 import Quantity
-open Quantity Quantity   -- the library's namespace, and that of its Quantity type
+open Quantity Quantity   -- the library, and the operations on quantities (make, allocate, ...)
 
--- A unit is a dimension and an exact factor, proved positive: a foot is exactly 0.3048 m.
-def ft : QUnit SI.length := ⟨⟨SI.length, 3048 / 10000, by grind⟩, rfl⟩
+-- A currency is a dimension, and a cent is exactly 10^-2 of it.
+def eur : Dimension := Dimension.base "EUR"
+def EUR : QUnit eur := ⟨QUnit'.base eur, rfl⟩
+def cent : QUnit eur := ⟨QUnit'.decimal eur (-2), rfl⟩
 
-def run : Quantity SI.length := make 100 ft
+-- Split three ways, to the cent: the shares sum to the total.
+#eval (allocate (make 100 EUR) [1, 1, 1] (make 1 cent)).map (·.map (·.amount))
+-- Except.ok [33.34, 33.33, 33.33]
 
-#eval (run.convert SI.m).map (·.amount)                    -- Except.ok 30.48, exactly
-#eval (run + make 5 SI.m).convert SI.m |>.map (·.amount)   -- Except.ok 35.48
--- run + make 3 SI.s   does not compile: a length plus a time
+-- make 3 SI.m + make 2 SI.s   does not compile: a length plus a time
+-- make 3 SI.m + make 2 EUR    does not compile either
 ```
+
+That the shares sum to the total is a theorem, not a test. In words: whenever `allocate` succeeds, the values of
+its shares sum to the value of the total.
+
+```lean
+theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
+    (ps.map value).sum = x.value
+```
+
 
 ## Use
 
@@ -66,24 +78,18 @@ open Quantity
 - **Fuzzed, and its examples checked.** CI also fuzzes the codecs with generated values, and every example in this README is compiled and
   checked.
 
-## Money: split to the cent, proved to add up
+## Units: exact factors
+
+Any unit is a dimension and an exact factor, which Lean checks is positive. Conversions are exact:
 
 ```lean
-def eur : Dimension := Dimension.base "EUR"
-def EUR : QUnit eur := ⟨QUnit'.base eur, rfl⟩
-def cent : QUnit eur := ⟨QUnit'.decimal eur (-2), rfl⟩
+-- A unit is a dimension and an exact factor, proved positive: a foot is exactly 0.3048 m.
+def ft : QUnit SI.length := ⟨⟨SI.length, 3048 / 10000, by grind⟩, rfl⟩
 
--- Split three ways, to the cent: the shares sum to the total.
-#eval (allocate (make 100 EUR) [1, 1, 1] (make 1 cent)).map (·.map (·.amount))
--- Except.ok [33.34, 33.33, 33.33]
-```
+def run : Quantity SI.length := make 100 ft
 
-That the shares sum to the total is a theorem, not a test. In words: whenever `allocate` succeeds, the values of
-its shares sum to the value of the total.
-
-```lean
-theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
-    (ps.map value).sum = x.value
+#eval (run.convert SI.m).map (·.amount)                    -- Except.ok 30.48, exactly
+#eval (run + make 5 SI.m).convert SI.m |>.map (·.amount)   -- Except.ok 35.48
 ```
 
 ## Writing and reading text
