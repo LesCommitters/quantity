@@ -1,7 +1,7 @@
 # Quantity
 
 [![CI](https://github.com/LesCommitters/quantity/actions/workflows/ci.yml/badge.svg)](https://github.com/LesCommitters/quantity/actions/workflows/ci.yml)
-[![quantity-spec](https://img.shields.io/badge/quantity--spec-every%20case-brightgreen)](https://github.com/LesCommitters/quantity-spec)
+[![quantity-spec](https://img.shields.io/badge/quantity--spec-held-brightgreen)](https://github.com/LesCommitters/quantity-spec)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Money, measurements and temperatures in Lean 4: exact amounts, dimensions in the types, and the laws proved. It
@@ -9,9 +9,9 @@ needs only Lean core and no Mathlib.
 
 ```lean
 import Quantity
-open Quantity Quantity   -- the library, and its quantities
+open Quantity Quantity   -- the library's namespace, and that of its Quantity type
 
--- A unit is a dimension times an exact factor: a foot is exactly 0.3048 m.
+-- A unit is a dimension and an exact factor, proved positive: a foot is exactly 0.3048 m.
 def ft : QUnit SI.length := ⟨⟨SI.length, 3048 / 10000, by grind⟩, rfl⟩
 
 def run : Quantity SI.length := make 100 ft
@@ -22,6 +22,8 @@ def run : Quantity SI.length := make 100 ft
 ```
 
 ## Use
+
+Add it to your `lakefile.toml`, then run `lake update`:
 
 ```toml
 [[require]]
@@ -57,8 +59,9 @@ open Quantity
   commutative groups, conversions are exact and invertible, allocations sum to the total, a codec reads back what it
   writes.
 - **Held to a public specification.** CI runs [quantity-spec](https://github.com/LesCommitters/quantity-spec), an open
-  conformance suite of over 100,000 cases derived from the mathematics and physics of quantities, and the library
-  agrees with every one. The single case it skips needs an unbounded duration, which Lean's `Std.Time` cannot hold.
+  conformance suite of over 100,000 cases derived from the mathematics and physics of quantities. The library agrees
+  with every case it can be given: all but one, whose input is an unbounded duration, which Lean's `Std.Time` cannot
+  hold.
   Its TypeScript sibling, [effect-quantity](https://github.com/LesCommitters/effect-quantity), passes the same suite.
 - **Fuzzed, and its examples checked.** CI also fuzzes the codecs with generated values, and every example in this README is compiled and
   checked.
@@ -75,7 +78,8 @@ def cent : QUnit eur := ⟨QUnit'.decimal eur (-2), rfl⟩
 -- Except.ok [33.34, 33.33, 33.33]
 ```
 
-That the shares sum to the total is a theorem, not a test:
+That the shares sum to the total is a theorem, not a test. In words: whenever `allocate` succeeds, the values of
+its shares sum to the value of the total.
 
 ```lean
 theorem allocate_sum {x quantum : Quantity k κ} {ratios : List Nat} {ps} (h : allocate x ratios quantum = .ok ps) :
